@@ -91,6 +91,7 @@ export class GameScene extends Phaser.Scene {
   lastChanceAt = 0;
   diff: Difficulty = DIFFICULTIES[1];
   nextPressure = 0;
+  pendingT = 0;
   room!: RoomInfo;
   thingCd = new Map<string, number>();
   // rientro
@@ -800,6 +801,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   laughOut(c: Contestant, actor?: Contestant, gag?: Gag) {
+    if (c.isPlayer) this.playerPending = false;
     c.laughing = true;
     c.busy = true;
     c.stop();
@@ -1582,6 +1584,20 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
+    // reti di sicurezza: nessuno resta "occupato" per sempre
+    if (this.playerPending && !this.player.moving && !this.uiBusy()) {
+      this.pendingT += dt;
+      if (this.pendingT > 0.8) this.playerPending = false;
+    } else this.pendingT = 0;
+    for (const c of this.alive(true)) {
+      if (c.busy && !c.laughing && !c.hidden) {
+        c.busyT += dt;
+        if (c.busyT > 16) {
+          c.busy = false;
+          c.setAlert(false);
+        }
+      } else c.busyT = 0;
+    }
     for (const c of this.alive(true)) {
       if (!c.laughing) c.meter = Math.max(0, c.meter - 1.1 * c.temper.decay * (c.seat ? 2.2 : 1) * dt);
       c.sprite.x = c.meter > 72 && !c.laughing ? rand(-1.2, 1.2) : 0;

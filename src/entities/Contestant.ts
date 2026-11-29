@@ -44,12 +44,15 @@ export class Contestant {
   hidden = false;
   laughsCaused = 0;
   isGuest = false;
+  /** da quanto è occupato (rete di sicurezza contro gli stati bloccati) */
+  busyT = 0;
   customShort?: string;
   grudge: Contestant | null = null;
   seat: Seat | null = null;
   /** fine del bonus travestimento (secondi di gioco) */
   costumeUntil = 0;
   private texKey: string;
+  private texVer = 0;
   private bubbleHalf = 0;
   private bubbleH = 0;
   private mood: 'flat' | 'smile' | 'laugh' = 'flat';
@@ -308,10 +311,18 @@ export class Contestant {
   /** Cambia aspetto (travestimento): rigenera le texture e i dettagli sulla faccia. */
   restyle(look: Look) {
     this.def.look = look;
+    // texture con un nome nuovo: chi mostrava quella vecchia (il ritratto nella
+    // scheda, la sfida di sguardi) non si ritrova con una texture cancellata
+    const old = this.texKey;
+    this.texKey = `ch-${this.def.id}-v${++this.texVer}`;
     const a = makeCharTexture(this.scene, `${this.texKey}-flat`, look, 'flat');
     makeCharTexture(this.scene, `${this.texKey}-smile`, look, 'smile');
     makeCharTexture(this.scene, `${this.texKey}-laugh`, look, 'laugh');
     this.sprite.setTexture(`${this.texKey}-${this.mood}`);
+    const tm = this.scene.textures;
+    this.scene.time.delayedCall(20000, () => {
+      for (const m of ['flat', 'smile', 'laugh']) if (tm.exists(`${old}-${m}`)) tm.remove(`${old}-${m}`);
+    });
     const sy = 0.9 * look.height;
     this.faceX = (a.fx - 24) * 0.9;
     this.faceY = 2 + (a.fy - 84) * sy;
