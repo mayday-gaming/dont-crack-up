@@ -3,7 +3,9 @@ import { audio } from '../audio/audio';
 import {
   type CharacterDef,
   generateCharacter,
+  freshIconic,
   ICONIC,
+  type Look,
   playerDef,
   resetNicks,
   SPECIES_PITCH,
@@ -142,8 +144,8 @@ export class GameScene extends Phaser.Scene {
     const name = ((this.registry.get('playerName') as string) || 'Novellino').slice(0, 14);
     resetNicks();
     const used = new Set<string>([name, ...ICONIC.map((c) => c.name.split(' ')[0])]);
-    const defs: CharacterDef[] = [...ICONIC, ...Array.from({ length: 7 }, () => generateCharacter(used))];
-    this.player = new Contestant(this, playerDef(name), true, 4, 8);
+    const defs: CharacterDef[] = [...freshIconic(), ...Array.from({ length: 7 }, () => generateCharacter(used))];
+    this.player = new Contestant(this, playerDef(name, this.registry.get('playerLook') as Look | undefined), true, 4, 8);
     this.cast.push(this.player);
     const spots = shuffle(this.allFree()).filter((p) => manhattan(p, this.player.pos) > 1);
     // almeno 3 concorrenti vicino a te, gli altri ovunque

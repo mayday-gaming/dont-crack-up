@@ -259,15 +259,7 @@ export function generateCharacter(usedNames: Set<string>): CharacterDef {
   const style = pick(STYLES);
   const [weakTo, strongVs] = otherStyles(style, 2);
   const temper = pick(Object.keys(TEMPER) as Temper[]);
-  const species = pick(Object.keys(SPECIES_COLORS) as Species[]);
-  const [color, color2] = pick(SPECIES_COLORS[species]);
-  const look: Look = {
-    species,
-    color,
-    color2,
-    accessory: Math.random() < 0.5 ? pick([1, 2, 3, 4, 5]) : 0,
-    height: rand(0.92, 1.06),
-  };
+  const look = randomLook();
   return {
     id: `gen-${genCounter++}`,
     name: full,
@@ -297,7 +289,34 @@ export function resetNicks() {
   usedNicks.clear();
 }
 
-export function playerDef(name: string): CharacterDef {
+export const SPECIES_LIST = Object.keys(SPECIES_COLORS) as Species[];
+export const ACCESSORY_LABEL = ['nessuno', 'occhiali', 'cilindro', 'cappellino', 'papillon', 'cuffie'];
+
+export function speciesPalette(s: Species) {
+  return SPECIES_COLORS[s];
+}
+
+/** Un aspetto a caso: specie, colori della specie, accessorio. */
+export function randomLook(): Look {
+  const species = pick(SPECIES_LIST);
+  const [color, color2] = pick(SPECIES_COLORS[species]);
+  return {
+    species,
+    color,
+    color2,
+    accessory: Math.random() < 0.5 ? pick([1, 2, 3, 4, 5]) : 0,
+    height: rand(0.92, 1.06),
+  };
+}
+
+/** I personaggi fissi mantengono nome e carattere, ma cambiano aspetto a ogni partita. */
+export function freshIconic(): CharacterDef[] {
+  return ICONIC.map((d) => ({ ...d, look: { ...randomLook(), height: d.look.height } }));
+}
+
+export const DEFAULT_PLAYER_LOOK: Look = { species: 'pinguino', color: 0x22252e, color2: 0xffffff, accessory: 4, height: 1 };
+
+export function playerDef(name: string, look: Look = DEFAULT_PLAYER_LOOK): CharacterDef {
   return {
     id: 'player',
     name,
@@ -312,7 +331,7 @@ export function playerDef(name: string): CharacterDef {
     temper: 'permaloso',
     tic: '',
     tell: '',
-    look: { species: 'pinguino', color: 0x22252e, color2: 0xffffff, accessory: 4, height: 1 },
+    look: { ...look, costume: undefined },
     iconic: false,
     signature: [],
   };
