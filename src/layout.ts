@@ -4,8 +4,8 @@ import type Phaser from 'phaser';
 export const DPR = 2;
 export const W = 540;
 export const H = 960;
-export const TOP = 64; // barra in alto
-export const VIEW_H = 520; // finestra sulla stanza
+export const TOP = 84; // barra in alto (due righe)
+export const VIEW_H = 500; // finestra sulla stanza
 export const PANEL_Y = TOP + VIEW_H; // pannello sottotitoli + pulsanti
 
 export const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';

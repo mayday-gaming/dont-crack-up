@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { audio } from '../audio/audio';
 import { makeIcons } from '../render/icons';
+import { DIFFICULTIES } from '../difficulty';
 import { FONT, FONT_BOLD, H, hiDpi, W } from '../layout';
 
 export class MenuScene extends Phaser.Scene {
@@ -63,8 +64,32 @@ export class MenuScene extends Phaser.Scene {
       `<input id="fs-name" maxlength="14" placeholder="Il tuo nome" value="${escapeHtml(saved)}" style="width:300px;height:54px;font-size:24px;border-radius:12px;border:2px solid #ffd166;background:#1b1426;color:#fff;text-align:center;outline:none;box-sizing:border-box" />`,
     );
 
-    const btn = this.add.rectangle(W / 2, 680, W - 80, 96, 0xef476f).setStrokeStyle(4, 0xffffff).setInteractive({ useHandCursor: true });
-    this.add.text(W / 2, 680, 'ENTRA NELLA STANZA', { fontFamily: FONT_BOLD, fontSize: '28px', color: '#ffffff' }).setOrigin(0.5).setResolution(2);
+    // difficoltà
+    this.add.text(W / 2, 612, 'Difficoltà', { fontFamily: FONT, fontSize: '16px', color: '#bbbbbb' }).setOrigin(0.5).setResolution(2);
+    let diff = (this.registry.get('difficulty') as number) ?? Number(lsGet('fs-diff') ?? 1);
+    if (!(diff >= 0 && diff <= 2)) diff = 1;
+    const dBtns: Phaser.GameObjects.Rectangle[] = [];
+    const paint = () => dBtns.forEach((b, i) => b.setFillStyle(i === diff ? 0xffd166 : 0x2b2238).setStrokeStyle(2, 0xffd166, i === diff ? 1 : 0.4));
+    const dLabels: Phaser.GameObjects.Text[] = [];
+    DIFFICULTIES.forEach((d, i) => {
+      const x = W / 2 + (i - 1) * 160;
+      const b = this.add.rectangle(x, 652, 148, 46, 0x2b2238).setInteractive({ useHandCursor: true });
+      const t = this.add.text(x, 652, d.name, { fontFamily: FONT_BOLD, fontSize: '18px', color: '#ffffff' }).setOrigin(0.5).setResolution(2);
+      b.on('pointerdown', () => {
+        diff = i;
+        audio.unlock();
+        audio.click();
+        paint();
+        dLabels.forEach((l, j) => l.setColor(j === diff ? '#120e18' : '#ffffff'));
+      });
+      dBtns.push(b);
+      dLabels.push(t);
+    });
+    paint();
+    dLabels.forEach((l, j) => l.setColor(j === diff ? '#120e18' : '#ffffff'));
+
+    const btn = this.add.rectangle(W / 2, 750, W - 80, 96, 0xef476f).setStrokeStyle(4, 0xffffff).setInteractive({ useHandCursor: true });
+    this.add.text(W / 2, 750, 'ENTRA NELLA STANZA', { fontFamily: FONT_BOLD, fontSize: '28px', color: '#ffffff' }).setOrigin(0.5).setResolution(2);
     this.tweens.add({ targets: btn, scale: 1.03, yoyo: true, repeat: -1, duration: 650 });
 
     const start = () => {
@@ -74,6 +99,8 @@ export class MenuScene extends Phaser.Scene {
       el?.blur();
       const name = (el?.value || '').trim() || 'Novellino';
       this.registry.set('playerName', name);
+      this.registry.set('difficulty', diff);
+      lsSet('fs-diff', String(diff));
       lsSet('fs-name', name);
       this.scene.start('game');
     };
@@ -81,7 +108,7 @@ export class MenuScene extends Phaser.Scene {
     this.input.keyboard?.on('keydown-ENTER', start);
 
     this.add
-      .text(W / 2, 790, 'Fai ridere gli altri. Tu resta serio.\nChi ride due volte è fuori.', {
+      .text(W / 2, 850, 'Fai ridere gli altri. Tu resta serio.\nChi ride due volte è fuori.', {
         fontFamily: FONT,
         fontSize: '18px',
         color: '#cccccc',

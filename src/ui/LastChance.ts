@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { audio } from '../audio/audio';
 import { FONT, FONT_BOLD, H, PANEL_Y, W } from '../layout';
 
-const NEED = 9;
+const NEED = 11;
 const TIME = 2;
 
 /**

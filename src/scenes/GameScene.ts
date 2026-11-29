@@ -13,6 +13,7 @@ import {
 } from '../data/characters';
 import * as J from '../data/jokes';
 import { Contestant } from '../entities/Contestant';
+import { DIFFICULTIES, type Difficulty } from '../difficulty';
 import { DPR, FONT, TOP, VIEW_H, W } from '../layout';
 import { makeIcons, propKey } from '../render/icons';
 import { buildRoom, type RoomInfo, type Seat, type Thing } from '../render/room';
@@ -45,7 +46,6 @@ interface HostCall {
 }
 
 const REACH = 2;
-const GRACE = 18; // secondi iniziali in cui nessuno attacca te
 const MAX_AI_GAGS = 3; // gag contemporanee dei concorrenti
 const GUEST_TIME = 60; // secondi di rientro come ospite
 const PLAYER_STYLES = STYLES.filter((s) => s !== 'imitatore');
@@ -89,6 +89,8 @@ export class GameScene extends Phaser.Scene {
   comboT = -99;
   heartT = 0;
   lastChanceAt = 0;
+  diff: Difficulty = DIFFICULTIES[1];
+  nextPressure = 0;
   room!: RoomInfo;
   thingCd = new Map<string, number>();
   // rientro
@@ -132,6 +134,8 @@ export class GameScene extends Phaser.Scene {
     this.comboN = 0;
     this.comboT = -99;
     this.lastChanceAt = 0;
+    this.diff = DIFFICULTIES[(this.registry.get('difficulty') as number) ?? 1] ?? DIFFICULTIES[1];
+    this.nextPressure = this.diff.grace + rand(2, 5);
 
     // --- cast, sparso nelle tre aree
     const name = ((this.registry.get('playerName') as string) || 'Novellino').slice(0, 14);
@@ -701,13 +705,23 @@ export class GameScene extends Phaser.Scene {
 
     if (c.isPlayer) {
       if (this.ui?.lastChance?.active || this.ui?.stare?.active) return;
+      const hurt = power * this.diff.hurt;
+      // scopri i tuoi punti deboli quando ti colpiscono... e lo scoprono anche gli altri
+      if (!bystander && aff > 1) {
+        if (!c.weakKnown) this.feed('Punto debole', `Il tuo punto debole è: ${styleWord(gag.style)}. Ora lo sanno tutti, e lo useranno!`, 0xef476f, 4, 4500);
+        c.weakKnown = true;
+        this.floatText(c, 'punto debole!', '#ef476f', -18);
+      } else if (!bystander && aff < 1) {
+        if (!c.strongKnown) this.feed('Immune', `Sei immune a: ${styleWord(gag.style)}. Ti fa ridere molto meno.`, 0x80ed99, 3, 3500);
+        c.strongKnown = true;
+      }
       const resist = this.ui?.resist;
       if (bystander || !resist) {
-        this.applyLaugh(c, power, gag, actor);
+        this.applyLaugh(c, hurt, gag, actor);
         return;
       }
       if (resist.active) {
-        this.applyLaugh(c, power * 0.7, gag, actor);
+        this.applyLaugh(c, hurt * 0.8, gag, actor);
         return;
       }
       const name = actor.alive ? actor.short : 'La regia';
@@ -722,7 +736,7 @@ export class GameScene extends Phaser.Scene {
           audio.boing();
           audio.laughTrack(0.4);
         }
-        this.applyLaugh(c, power * r.factor, gag, actor);
+        this.applyLaugh(c, hurt * r.factor, gag, actor);
       });
       return;
     }
@@ -765,7 +779,7 @@ export class GameScene extends Phaser.Scene {
       }
       if (this.elapsed >= this.lastChanceAt) {
         c.meter = 99.5;
-        this.lastChanceAt = this.elapsed + 35;
+        this.lastChanceAt = this.elapsed + this.diff.lastChance;
         audio.heartbeat();
         lc.start((saved) => {
           if (!c.alive || c.laughing) return;
@@ -1094,15 +1108,16 @@ export class GameScene extends Phaser.Scene {
 
   canTargetPlayer() {
     const me = this.player;
-    return this.elapsed > GRACE && !this.uiBusy() && !me.laughing && me.alive && !me.isGuest && !this.frozen;
+    return this.elapsed > this.diff.grace && !this.uiBusy() && !me.laughing && me.alive && !me.isGuest && !this.frozen;
   }
 
-  aiAttack(c: Contestant) {
+  aiAttack(c: Contestant, forced?: Contestant) {
     const others = this.alive().filter((o) => o !== c);
     if (!others.length) return;
     let target: Contestant | undefined;
     const g = c.grudge;
-    if (g && g.alive && !g.hidden && !g.isGuest && (!g.isPlayer || this.canTargetPlayer())) {
+    if (forced) target = forced;
+    else if (g && g.alive && !g.hidden && !g.isGuest && (!g.isPlayer || this.canTargetPlayer())) {
       target = g;
       c.grudge = null;
     } else {
@@ -1111,7 +1126,7 @@ export class GameScene extends Phaser.Scene {
         if (o.isPlayer && !this.canTargetPlayer()) return 0;
         let w = 1 + o.meter / 40;
         if (o.def.weakTo === c.def.style) w += 1.2;
-        if (o.isPlayer) w *= 1.2;
+        if (o.isPlayer) w *= this.diff.weight;
         return w / (1 + dist(o.pos, c.pos) * 0.3);
       });
     }
@@ -1149,6 +1164,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   aiChooseGag(c: Contestant, t: Contestant): Gag {
+    // la voce gira: se il tuo punto debole è noto, lo usano contro di te
+    if (t.isPlayer && t.weakKnown && t.def.weakTo && chance(0.6)) {
+      const w = t.def.weakTo;
+      return w === 'imitatore' && chance(0.5) ? this.gen.imitazione(c.who, t.who) : this.gen.battuta(w, c.who, t.who);
+    }
     if (this.gen.hasTormentone(c.def.id) && chance(0.5)) {
       const g = this.gen.tryTormentone(c.who, t.who);
       if (g) return g;
@@ -1539,6 +1559,21 @@ export class GameScene extends Phaser.Scene {
     this.gen.now = this.elapsed;
     this.playerCd = Math.max(0, this.playerCd - dt);
     audio.tension = this.player.isGuest ? 0.3 : clamp(this.player.meter / 100, 0, 1);
+    // pressione: a intervalli regolari qualcuno viene a provarci con te
+    if (!this.frozen && this.canTargetPlayer()) {
+      this.nextPressure -= dt;
+      if (this.nextPressure <= 0) {
+        const me = this.player;
+        const hunter = this.alive()
+          .filter((c) => !c.isPlayer && !c.busy && !c.laughing && !c.moving)
+          .sort((a, b) => dist(a.pos, me.pos) - dist(b.pos, me.pos))[0];
+        if (hunter) {
+          hunter.cooldown = rand(10, 15);
+          this.aiAttack(hunter, me);
+        }
+        this.nextPressure = Math.max(5, rand(11, 16) * this.diff.pressure - this.elapsed / 40);
+      }
+    }
     if (!this.player.isGuest && this.player.alive && this.player.meter > 70) {
       this.heartT -= dt;
       if (this.heartT <= 0) {

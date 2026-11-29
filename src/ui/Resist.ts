@@ -238,7 +238,7 @@ export class Resist {
     }
     if (this.t >= this.dur) {
       if (this.mode === 'respiro' && this.breaths.length) this.scoreBreath();
-      else this.finish({ factor: 1, label: 'Troppo tardi!' });
+      else this.finish({ factor: 1.15, label: 'Troppo tardi!' });
     }
   }
 
@@ -254,9 +254,9 @@ export class Resist {
     if (!this.active || this.phase !== 'hold') return;
     if (this.mode === 'lancetta') {
       const d = Math.abs(this.lancPos() - this.zc);
-      if (d <= this.zw / 2) this.finish({ factor: 0.15, label: 'Impassibile!' });
-      else if (d <= this.zw) this.finish({ factor: 0.55, label: 'Per un pelo...' });
-      else this.finish({ factor: 1, label: 'Ti è scappato!' });
+      if (d <= this.zw / 2) this.finish({ factor: 0.3, label: 'Impassibile!' });
+      else if (d <= this.zw) this.finish({ factor: 0.65, label: 'Per un pelo...' });
+      else this.finish({ factor: 1.15, label: 'Ti è scappato!' });
     } else if (this.mode === 'respiro') {
       const acc = Phaser.Math.Clamp((this.lungScale() - 0.3) / 0.7, 0, 1);
       this.breaths.push(acc);
@@ -270,17 +270,17 @@ export class Resist {
   private scoreBreath() {
     while (this.breaths.length < 3) this.breaths.push(0);
     const avg = this.breaths.reduce((a, b) => a + b, 0) / this.breaths.length;
-    if (avg > 0.85) this.finish({ factor: 0.15, label: 'Respiro da monaco!' });
-    else if (avg > 0.6) this.finish({ factor: 0.55, label: 'Quasi calmo...' });
-    else this.finish({ factor: 1, label: 'Fiato corto: ti scappa!' });
+    if (avg > 0.85) this.finish({ factor: 0.3, label: 'Respiro da monaco!' });
+    else if (avg > 0.6) this.finish({ factor: 0.65, label: 'Quasi calmo...' });
+    else this.finish({ factor: 1.15, label: 'Fiato corto: ti scappa!' });
   }
 
   private pickWord(i: number) {
     if (!this.active || this.phase !== 'hold' || this.mode !== 'pensieri') return;
     const w = this.words[i];
     w.bg.setFillStyle(w.sad ? 0x2d6a4f : 0x9b2335);
-    if (w.sad) this.finish({ factor: 0.15, label: 'Che tristezza. Funziona!' });
-    else this.finish({ factor: 1.15, label: 'Ci hai pensato... e ridi!' });
+    if (w.sad) this.finish({ factor: 0.3, label: 'Che tristezza. Funziona!' });
+    else this.finish({ factor: 1.3, label: 'Ci hai pensato... e ridi!' });
   }
 
   private finish(r: ResistResult) {

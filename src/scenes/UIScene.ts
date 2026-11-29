@@ -56,6 +56,7 @@ export class UIScene extends Phaser.Scene {
   private countT!: Phaser.GameObjects.Text;
   private timeT!: Phaser.GameObjects.Text;
   private soundT!: Phaser.GameObjects.Text;
+  private selfT!: Phaser.GameObjects.Text;
   // pannello
   private feedChip!: Phaser.GameObjects.Rectangle;
   private feedWho!: Phaser.GameObjects.Text;
@@ -123,7 +124,7 @@ export class UIScene extends Phaser.Scene {
 
     let seen = false;
     try {
-      seen = localStorage.getItem('fs-tut2') === '1';
+      seen = localStorage.getItem('fs-tut3') === '1';
     } catch {
       /* niente */
     }
@@ -144,14 +145,16 @@ export class UIScene extends Phaser.Scene {
     this.areaT = this.txt(58, 7, '', 12, C.dim);
     this.bar = this.add.graphics();
     this.stageT = this.txt(58 + 92, 42, '', 11, C.text, true).setOrigin(0.5);
-    this.countT = this.txt(W - 12, 8, '', 15, C.text, true).setOrigin(1, 0);
+    this.countT = this.txt(W - 12, 8, '', 14, C.text, true).setOrigin(1, 0);
     this.timeT = this.txt(W - 12, 32, '', 13, C.dim).setOrigin(1, 0);
+    this.add.rectangle(0, 58, W, 1, C.line).setOrigin(0);
+    this.selfT = this.txt(12, 64, '', 12, C.dim);
 
-    const help = this.add.circle(W - 176, 32, 17, 0x2b2238).setStrokeStyle(2, 0xffd166).setInteractive({ useHandCursor: true });
-    this.txt(W - 176, 32, '?', 18, C.gold, true).setOrigin(0.5);
+    const help = this.add.circle(W - 186, 30, 17, 0x2b2238).setStrokeStyle(2, 0xffd166).setInteractive({ useHandCursor: true });
+    this.txt(W - 186, 30, '?', 18, C.gold, true).setOrigin(0.5);
     help.on('pointerdown', () => this.showTutorial());
-    const snd = this.add.rectangle(W - 122, 32, 64, 30, 0x2b2238).setStrokeStyle(2, 0x56cfe1).setInteractive({ useHandCursor: true });
-    this.soundT = this.txt(W - 122, 32, '', 11, C.text, true).setOrigin(0.5);
+    const snd = this.add.rectangle(W - 134, 30, 60, 28, 0x2b2238).setStrokeStyle(2, 0x56cfe1).setInteractive({ useHandCursor: true });
+    this.soundT = this.txt(W - 134, 30, '', 11, C.text, true).setOrigin(0.5);
     const sndLabel = () => this.soundT.setText(['AUDIO', 'MUSICA', 'MUTO'][audio.mode]);
     sndLabel();
     snd.on('pointerdown', () => {
@@ -231,7 +234,7 @@ export class UIScene extends Phaser.Scene {
       ['Fai ridere', 'Premi un pulsante: vai dal bersaglio e attacchi. Il verde "PUNTO DEBOLE" ti dice lo stile giusto.'],
       ['Tempo comico', 'Dopo la preparazione, tocca quando i cerchi combaciano. Insisti sullo stesso bersaglio per la combo.'],
       ['Sguardo', 'Sfida di sguardi: tocca a ogni battito. Se sei preciso cede lui, se sbagli rischi tu.'],
-      ['Resisti', 'Chi ti punta ha un punto esclamativo rosso: scappa o supera la prova. Se stai per ridere, tocca all\'impazzata.'],
+      ['Resisti', 'Anche tu hai un punto debole segreto: quando lo scopri, lo scoprono tutti. Chi ti punta ha un punto esclamativo rosso: scappa o supera la prova.'],
       ['Regole', 'Prima risata: cartellino giallo. Seconda: fuori. Da eliminato puoi rientrare come ospite.'],
     ];
     const parts: Phaser.GameObjects.GameObject[] = [bg, title];
@@ -248,7 +251,7 @@ export class UIScene extends Phaser.Scene {
     this.tut = this.add.container(0, 0, parts).setDepth(40000);
     btn.on('pointerdown', () => {
       try {
-        localStorage.setItem('fs-tut2', '1');
+        localStorage.setItem('fs-tut3', '1');
       } catch {
         /* niente */
       }
@@ -372,6 +375,7 @@ export class UIScene extends Phaser.Scene {
       g.fillRoundedRect(bx, 34, Math.max(10, (bw * left) / 60), 16, 8);
       this.stageT.setText(`${Math.ceil(left)} s`).setX(bx + bw / 2);
       this.timeT.setText('far ridere e basta');
+      this.selfT.setText('Da ospite non puoi ridere: pensa solo a far ridere.').setColor(C.gold);
       return;
     }
     const v = Phaser.Math.Clamp(me.meter / 100, 0, 1);
@@ -400,6 +404,9 @@ export class UIScene extends Phaser.Scene {
     const m = Math.floor(gs.elapsed / 60);
     const s = Math.floor(gs.elapsed % 60);
     this.timeT.setText(`${m}:${s.toString().padStart(2, '0')}`);
+    const weak = me.weakKnown && me.def.weakTo ? STYLE_LABEL[me.def.weakTo] : '???';
+    const imm = me.strongKnown && me.def.strongVs ? STYLE_LABEL[me.def.strongVs] : '???';
+    this.selfT.setText(`IL TUO PUNTO DEBOLE: ${weak}    IMMUNE A: ${imm}`).setColor(me.weakKnown ? '#ff8fa3' : C.dim);
   }
 
   private updateTarget(gs: GameScene, me: Contestant) {

@@ -304,8 +304,11 @@ export function playerDef(name: string): CharacterDef {
     nick: 'sei tu',
     gender: 'm',
     style: 'demenziale',
-    weakTo: null,
-    strongVs: null,
+    // anche tu hai un punto debole e un'immunità, a caso: li scopri giocando
+    ...(() => {
+      const [weakTo, strongVs] = shuffle(STYLES).slice(0, 2);
+      return { weakTo, strongVs };
+    })(),
     temper: 'permaloso',
     tic: '',
     tell: '',
