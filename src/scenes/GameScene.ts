@@ -95,6 +95,10 @@ export class GameScene extends Phaser.Scene {
   diff: Difficulty = DIFFICULTIES[1];
   nextPressure = 0;
   pendingT = 0;
+  /** joystick virtuale: trascina il dito sulla stanza */
+  joy = { active: false, x0: 0, y0: 0, x: 0, y: 0 };
+  private down: { id: number; x: number; y: number; over: Phaser.GameObjects.GameObject[] } | null = null;
+  private keys?: Record<string, Phaser.Input.Keyboard.Key>;
   room!: RoomInfo;
   thingCd = new Map<string, number>();
   // rientro
@@ -174,7 +178,16 @@ export class GameScene extends Phaser.Scene {
 
     this.dark = this.add.rectangle(650, 360, 4000, 4000, 0x000000).setDepth(15000).setAlpha(0);
 
-    this.input.on('pointerdown', this.onPointer, this);
+    this.joy = { active: false, x0: 0, y0: 0, x: 0, y: 0 };
+    this.down = null;
+    this.input.on('pointerdown', this.onDown, this);
+    this.input.on('pointermove', this.onMove, this);
+    this.input.on('pointerup', this.onUp, this);
+    this.input.on('pointerupoutside', this.onUp, this);
+    const kb = this.input.keyboard;
+    if (kb) {
+      this.keys = kb.addKeys('UP,DOWN,LEFT,RIGHT,W,A,S,D', false) as Record<string, Phaser.Input.Keyboard.Key>;
+    }
     this.scene.launch('ui');
     this.ui = this.scene.get('ui') as UIScene;
     this.events.once('shutdown', () => {
@@ -304,6 +317,102 @@ export class GameScene extends Phaser.Scene {
 
   // ------------------------------------------------------------ input
 
+  // ------------------------------------------------------------ movimento
+
+  onDown(pointer: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) {
+    const ly = pointer.y / DPR;
+    if (ly < TOP || ly > TOP + VIEW_H || this.over) return;
+    this.down = { id: pointer.id, x: pointer.x / DPR, y: ly, over: over.slice() };
+  }
+
+  onMove(pointer: Phaser.Input.Pointer) {
+    const d = this.down;
+    if (!d || pointer.id !== d.id || !pointer.isDown) return;
+    const x = pointer.x / DPR;
+    const y = pointer.y / DPR;
+    if (!this.joy.active && Math.hypot(x - d.x, y - d.y) > 14) {
+      // è un trascinamento: diventa un joystick
+      this.joy = { active: true, x0: d.x, y0: d.y, x, y };
+      this.playerPending = false;
+    }
+    if (this.joy.active) {
+      this.joy.x = x;
+      this.joy.y = y;
+    }
+  }
+
+  onUp(pointer: Phaser.Input.Pointer) {
+    const d = this.down;
+    if (!d || pointer.id !== d.id) return;
+    this.down = null;
+    if (this.joy.active) {
+      this.joy.active = false;
+      return;
+    }
+    this.onPointer(pointer, d.over);
+  }
+
+  /** Converte una direzione sullo schermo in un passo sulla griglia isometrica (8 direzioni). */
+  private screenToStep(vx: number, vy: number) {
+    const a = vx / 32 + vy / 16; // verso +tx
+    const b = vy / 16 - vx / 32; // verso +ty
+    const m = Math.max(Math.abs(a), Math.abs(b));
+    if (m < 1e-6) return { dx: 0, dy: 0 };
+    return {
+      dx: Math.abs(a) > 0.4 * m ? Math.sign(a) : 0,
+      dy: Math.abs(b) > 0.4 * m ? Math.sign(b) : 0,
+    };
+  }
+
+  /** Un passo nella direzione indicata; se c'è un ostacolo prova a scivolarci accanto. */
+  private stepPlayer(dx: number, dy: number, run: boolean) {
+    const me = this.player;
+    if (me.moving || !me.alive || me.laughing || this.frozen || (!dx && !dy)) return;
+    if (me.seat === this.room.stage && !this.ui?.perform?.active) this.leaveStage(me);
+    const ms = run ? 105 : 145;
+    const tryStep = (sx: number, sy: number) => {
+      if (!sx && !sy) return false;
+      const nx = me.tx + sx;
+      const ny = me.ty + sy;
+      if (!this.isFree(nx, ny, me)) return false;
+      if (sx && sy && (!this.grid.walkable(me.tx + sx, me.ty) || !this.grid.walkable(me.tx, me.ty + sy))) return false;
+      me.walk([{ tx: nx, ty: ny }], ms, () => this.tryPickup(me));
+      return true;
+    };
+    if (tryStep(dx, dy)) return;
+    if (dx && dy) {
+      if (tryStep(dx, 0)) return;
+      if (tryStep(0, dy)) return;
+    } else if (dx) {
+      if (tryStep(dx, 1) || tryStep(dx, -1)) return;
+    } else if (tryStep(1, dy) || tryStep(-1, dy)) return;
+  }
+
+  /** Joystick e tastiera, controllati a ogni frame. */
+  private manualMove() {
+    let vx = 0;
+    let vy = 0;
+    let run = false;
+    if (this.joy.active) {
+      vx = this.joy.x - this.joy.x0;
+      vy = this.joy.y - this.joy.y0;
+      const len = Math.hypot(vx, vy);
+      if (len < 14) return;
+      run = len > 70;
+    } else if (this.keys) {
+      const k = this.keys;
+      vx = (k.RIGHT.isDown || k.D.isDown ? 1 : 0) - (k.LEFT.isDown || k.A.isDown ? 1 : 0);
+      vy = (k.DOWN.isDown || k.S.isDown ? 1 : 0) - (k.UP.isDown || k.W.isDown ? 1 : 0);
+      if (!vx && !vy) return;
+      vx *= 32;
+      vy *= 16;
+    } else return;
+    if (this.uiBusy() && !this.ui?.resist?.active) return;
+    const { dx, dy } = this.screenToStep(vx, vy);
+    this.playerPending = false;
+    this.stepPlayer(dx, dy, run);
+  }
+
   onPointer(pointer: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) {
     if (this.over) return;
     const ly = pointer.y / DPR;
@@ -334,8 +443,8 @@ export class GameScene extends Phaser.Scene {
     const path = this.grid.path(this.player.pos, goal);
     if (!path) return;
     this.playerPending = false;
-    this.player.walk(path, 150, () => this.tryPickup(this.player));
-    this.tapMarker(goal);
+    this.player.walk(path, 125, () => this.tryPickup(this.player));
+    this.tapMarker(goal, path);
   }
 
   tileAt(x: number, y: number): Pt | null {
@@ -346,10 +455,38 @@ export class GameScene extends Phaser.Scene {
     return inGrid(t.tx, t.ty) ? t : null;
   }
 
-  tapMarker(p: Pt) {
+  /** Segna la destinazione e, per un attimo, il percorso. */
+  tapMarker(p: Pt, path: Pt[] = []) {
     const s = toScreen(p.tx, p.ty);
-    const e = this.add.ellipse(s.x, s.y, 40, 16).setStrokeStyle(2, 0x00e5ff).setDepth(s.y - 1);
-    this.tweens.add({ targets: e, scale: 1.5, alpha: 0, duration: 450, onComplete: () => e.destroy() });
+    const g = this.add.graphics().setDepth(s.y - 1);
+    g.lineStyle(2, 0x00e5ff, 1);
+    g.strokePoints(
+      [
+        new Phaser.Math.Vector2(s.x, s.y - 15),
+        new Phaser.Math.Vector2(s.x + 30, s.y),
+        new Phaser.Math.Vector2(s.x, s.y + 15),
+        new Phaser.Math.Vector2(s.x - 30, s.y),
+      ],
+      true,
+    );
+    g.fillStyle(0x00e5ff, 0.18);
+    g.fillPoints(
+      [
+        new Phaser.Math.Vector2(s.x, s.y - 15),
+        new Phaser.Math.Vector2(s.x + 30, s.y),
+        new Phaser.Math.Vector2(s.x, s.y + 15),
+        new Phaser.Math.Vector2(s.x - 30, s.y),
+      ],
+      true,
+    );
+    this.tweens.add({ targets: g, alpha: 0, delay: 350, duration: 400, onComplete: () => g.destroy() });
+    const dots = this.add.graphics().setDepth(-1000);
+    dots.fillStyle(0x00e5ff, 0.6);
+    for (const q of path.slice(0, -1)) {
+      const d = toScreen(q.tx, q.ty);
+      dots.fillCircle(d.x, d.y, 3);
+    }
+    this.tweens.add({ targets: dots, alpha: 0, delay: 200, duration: 500, onComplete: () => dots.destroy() });
   }
 
   select(c: Contestant | null) {
@@ -492,12 +629,9 @@ export class GameScene extends Phaser.Scene {
       this.stageEffect(c, act, score);
       this.later(1400, () => {
         this.tweens.add({ targets: light, alpha: 0, duration: 300, onComplete: () => light.destroy() });
-        if (c.alive && !c.laughing) {
-          c.standUp();
-          const spot = this.freeNear({ tx: 19, ty: 6 }, c, 2);
-          if (spot) c.setTile(spot.tx, spot.ty);
-        }
-        c.busy = false;
+        // si scende sempre dal palco, anche se nel frattempo si sta ridendo
+        this.leaveStage(c);
+        if (!c.laughing) c.busy = false;
       });
     };
     sayNext();
@@ -520,12 +654,40 @@ export class GameScene extends Phaser.Scene {
       this.later(5200, () => {
         if (this.over || !c.alive || c.laughing) {
           light.destroy();
-          c.busy = false;
+          this.leaveStage(c);
+          if (!c.laughing) c.busy = false;
           return;
         }
         end(score);
       });
     }
+  }
+
+  /** Fa scendere qualcuno dal palco su una casella libera lì vicino. */
+  leaveStage(c: Contestant) {
+    if (c.seat === this.room.stage) c.standUp();
+    this.unstick(c, { tx: 19, ty: 6 });
+  }
+
+  /**
+   * Se qualcuno è su una casella da cui non può uscire (es. il centro del
+   * palco), lo sposta sulla casella libera più vicina.
+   */
+  unstick(c: Contestant, prefer?: Pt) {
+    if (c.seat || c.moving || !c.alive) return;
+    const near = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ].some(([dx, dy]) => this.grid.walkable(c.tx + dx, c.ty + dy));
+    if (this.grid.walkable(c.tx, c.ty) && near) return;
+    if (!this.grid.walkable(c.tx, c.ty) && near) return; // mobile con un lato libero: si esce a piedi
+    const from = prefer ?? c.pos;
+    const free = this.allFree(c).sort((a, b) => dist(a, from) - dist(b, from))[0];
+    if (!free) return;
+    c.setTile(free.tx, free.ty);
+    this.tweens.add({ targets: c.sprite, y: -10, yoyo: true, duration: 140, onComplete: () => c.sprite.setY(2) });
   }
 
   /** L'effetto dell'esibizione su tutta la stanza: bene = risate, male = fischi. */
@@ -1343,7 +1505,7 @@ export class GameScene extends Phaser.Scene {
     };
     if (manhattan(this.player.pos, t.pos) > REACH) {
       this.playerPending = true;
-      this.approach(this.player, t, go, 140);
+      this.approach(this.player, t, go, 125);
     } else go();
   }
 
@@ -1683,6 +1845,12 @@ export class GameScene extends Phaser.Scene {
     this.elapsed += dt;
     this.gen.now = this.elapsed;
     this.playerCd = Math.max(0, this.playerCd - dt);
+    // nessuno resta intrappolato (es. sul palco dopo un'esibizione finita male)
+    for (const c of this.alive(true)) {
+      if (c.seat === this.room.stage && !c.busy && !c.laughing && this.room.stage.by === c && !this.ui?.perform?.active) this.leaveStage(c);
+      else if (!c.seat && !c.moving) this.unstick(c);
+    }
+    this.manualMove();
     audio.tension = this.player.isGuest ? 0.3 : clamp(this.player.meter / 100, 0, 1);
     // pressione: a intervalli regolari qualcuno viene a provarci con te
     if (!this.frozen && this.canTargetPlayer()) {

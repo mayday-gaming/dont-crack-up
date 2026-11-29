@@ -48,6 +48,7 @@ export class UIScene extends Phaser.Scene {
   lastChance!: LastChance;
   perform!: Perform;
   private vignette!: Phaser.GameObjects.Graphics;
+  private joyG!: Phaser.GameObjects.Graphics;
   // barra in alto
   private nameT!: Phaser.GameObjects.Text;
   private areaT!: Phaser.GameObjects.Text;
@@ -118,6 +119,7 @@ export class UIScene extends Phaser.Scene {
     this.stare = new Stare(this);
     this.lastChance = new LastChance(this);
     this.perform = new Perform(this);
+    this.joyG = this.add.graphics().setDepth(24500);
     this.vignette = this.add.graphics().setDepth(25000).setAlpha(0);
     for (let i = 0; i < 14; i++) {
       this.vignette.lineStyle(4, 0xef476f, 0.5 * (1 - i / 14));
@@ -127,7 +129,7 @@ export class UIScene extends Phaser.Scene {
 
     let seen = false;
     try {
-      seen = localStorage.getItem('fs-tut4') === '1';
+      seen = localStorage.getItem('fs-tut5') === '1';
     } catch {
       /* niente */
     }
@@ -233,7 +235,7 @@ export class UIScene extends Phaser.Scene {
     const bg = this.add.rectangle(0, 0, W, H, 0x0c0912, 0.97).setOrigin(0).setInteractive();
     const title = this.txt(W / 2, 56, 'Come si gioca', 32, C.gold, true).setOrigin(0.5);
     const steps = [
-      ['Muoviti', 'Tocca il pavimento. Tocca divani e pouf per sederti, armadio, frigo, pianoforte e jukebox per usarli. Sali sul PALCO in sala giochi per esibirti davanti a tutti.'],
+      ['Muoviti', 'Trascina il dito sulla stanza: è un joystick (trascina lontano per correre). Oppure tocca un punto per andarci. Tocca divani, armadio, frigo, pianoforte, jukebox e PALCO per usarli.'],
       ['Fai ridere', 'Premi un pulsante: vai dal bersaglio e attacchi. Il verde "PUNTO DEBOLE" ti dice lo stile giusto.'],
       ['Tempo comico', 'Dopo la preparazione, tocca quando i cerchi combaciano. Insisti sullo stesso bersaglio per la combo.'],
       ['Sguardo', 'Sfida di sguardi: tocca a ogni battito. Se sei preciso cede lui, se sbagli rischi tu.'],
@@ -254,7 +256,7 @@ export class UIScene extends Phaser.Scene {
     this.tut = this.add.container(0, 0, parts).setDepth(40000);
     btn.on('pointerdown', () => {
       try {
-        localStorage.setItem('fs-tut4', '1');
+        localStorage.setItem('fs-tut5', '1');
       } catch {
         /* niente */
       }
@@ -311,6 +313,22 @@ export class UIScene extends Phaser.Scene {
       this.feedText.setAlpha(0.5);
     }
 
+    // joystick virtuale
+    const j = gs.joy;
+    this.joyG.clear();
+    if (j.active) {
+      const vx = j.x - j.x0;
+      const vy = j.y - j.y0;
+      const len = Math.hypot(vx, vy);
+      const k = len > 56 ? 56 / len : 1;
+      const run = len > 70;
+      this.joyG.fillStyle(0x000000, 0.25);
+      this.joyG.fillCircle(j.x0, j.y0, 58);
+      this.joyG.lineStyle(3, run ? 0xffd166 : 0x00e5ff, 0.7);
+      this.joyG.strokeCircle(j.x0, j.y0, 58);
+      this.joyG.fillStyle(run ? 0xffd166 : 0x00e5ff, 0.85);
+      this.joyG.fillCircle(j.x0 + vx * k, j.y0 + vy * k, 24);
+    }
     this.updateTopBar(gs, me);
     this.updateTarget(gs, me);
     this.updateButtons(gs, me);

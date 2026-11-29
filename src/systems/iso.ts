@@ -62,7 +62,7 @@ export class Grid {
     return inGrid(tx, ty) && !this.blocked[tx][ty];
   }
 
-  /** BFS a 4 direzioni. Restituisce il percorso senza la casella di partenza. */
+  /** BFS a 8 direzioni. Restituisce il percorso senza la casella di partenza. */
   path(from: Pt, to: Pt): Pt[] | null {
     if (!this.walkable(to.tx, to.ty)) return null;
     if (from.tx === to.tx && from.ty === to.ty) return [];
@@ -71,11 +71,16 @@ export class Grid {
     const q: Pt[] = [from];
     let head = 0;
     prev.set(id(from.tx, from.ty), -1);
+    // 8 direzioni; in diagonale solo se entrambi i lati sono liberi (niente angoli tagliati)
     const dirs = [
       [1, 0],
       [-1, 0],
       [0, 1],
       [0, -1],
+      [1, 1],
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
     ];
     while (head < q.length) {
       const c = q[head++];
@@ -84,6 +89,7 @@ export class Grid {
         const nx = c.tx + dx;
         const ny = c.ty + dy;
         if (!this.walkable(nx, ny) || prev.has(id(nx, ny))) continue;
+        if (dx && dy && (!this.walkable(c.tx + dx, c.ty) || !this.walkable(c.tx, c.ty + dy))) continue;
         prev.set(id(nx, ny), id(c.tx, c.ty));
         q.push({ tx: nx, ty: ny });
       }
