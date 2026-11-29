@@ -63,7 +63,45 @@ function bake(scene: Phaser.Scene, objs: Phaser.GameObjects.Graphics[], depth: n
   return rt;
 }
 
-export function buildRoom(scene: Phaser.Scene, grid: Grid) {
+export interface Seat {
+  tx: number;
+  ty: number;
+  h: number; // altezza della seduta
+  name: string;
+  by: unknown | null;
+}
+
+export type ThingKind = 'armadio' | 'pianoforte' | 'jukebox' | 'frigo';
+export interface Thing {
+  kind: ThingKind;
+  name: string;
+  tiles: { tx: number; ty: number }[];
+}
+
+export interface RoomInfo {
+  seats: Seat[];
+  things: Thing[];
+}
+
+function tag(scene: Phaser.Scene, tx: number, ty: number, h: number, text: string) {
+  const c = toScreen(tx, ty);
+  scene.add
+    .text(c.x, c.y - h - 10, text, {
+      fontFamily: 'system-ui, sans-serif',
+      fontSize: '10px',
+      color: '#ffffff',
+      backgroundColor: '#00000088',
+      padding: { x: 4, y: 2 },
+    })
+    .setOrigin(0.5, 1)
+    .setAlpha(0.85)
+    .setDepth(8000)
+    .setResolution(3);
+}
+
+export function buildRoom(scene: Phaser.Scene, grid: Grid): RoomInfo {
+  const seats: Seat[] = [];
+  const things: Thing[] = [];
   const ang = Math.atan2(TILE_H / 2, TILE_W / 2);
   const e = -0.5;
 
@@ -170,14 +208,32 @@ export function buildRoom(scene: Phaser.Scene, grid: Grid) {
 
   // --- SALOTTO
   for (const ty of [3, 4, 5]) {
+    seats.push({ tx: 0, ty, h: 18, name: 'divano', by: null });
     piece(scene, grid, 0, ty, 18, 0xb0413e);
     boxRect(scene, -0.44, ty - 0.44, -0.2, ty + 0.44, 40, 0x8f3431, depthOf(0, ty, -3));
   }
   piece(scene, grid, 3, 7, 12, 0x5a4636);
   piece(scene, grid, 4, 7, 12, 0x5a4636);
   piece(scene, grid, 6, 10, 20, 0x3e7cb1);
+  seats.push({ tx: 6, ty: 10, h: 20, name: 'poltrona', by: null });
   plant(scene, grid, 0, 0);
   lamp(scene, grid, 0, 10);
+  // armadio dei travestimenti
+  for (const tx of [1, 2]) piece(scene, grid, tx, 0, 78, 0x7b4b2a);
+  {
+    const g = scene.add.graphics().setDepth(depthOf(2, 0, 1));
+    const a = toScreen(1, 0);
+    const b = toScreen(2, 0);
+    g.fillStyle(0xbde0fe, 0.5);
+    g.fillRect(a.x + 4, a.y - 66, 16, 40);
+    g.fillStyle(0xffd166);
+    g.fillCircle(b.x + 4, b.y - 40, 2);
+    g.fillCircle(b.x + 12, b.y - 36, 2);
+    g.lineStyle(1, 0x3b2416);
+    g.lineBetween(b.x + 8, b.y - 70, b.x + 8, b.y - 12);
+  }
+  things.push({ kind: 'armadio', name: 'Armadio dei travestimenti', tiles: [{ tx: 1, ty: 0 }, { tx: 2, ty: 0 }] });
+  tag(scene, 1.5, 0, 82, 'ARMADIO');
   // libreria
   for (const tx of [6, 7]) {
     piece(scene, grid, tx, 0, 60, 0x6b4a32);
@@ -210,6 +266,8 @@ export function buildRoom(scene: Phaser.Scene, grid: Grid) {
     g.fillEllipse(s.x, s.y - 34, 22, 10);
   }
   piece(scene, grid, 14, 0, 74, 0xf1faee); // frigo
+  things.push({ kind: 'frigo', name: 'Frigo', tiles: [{ tx: 14, ty: 0 }] });
+  tag(scene, 14, 0, 78, 'FRIGO');
   {
     const c = toScreen(14, 0);
     const g = scene.add.graphics().setDepth(depthOf(14, 0, 1));
@@ -238,6 +296,13 @@ export function buildRoom(scene: Phaser.Scene, grid: Grid) {
     }
   }
   piece(scene, grid, 9, 11, 30, 0x2a9d8f); // dispensa
+  for (const [tx, ty] of [
+    [10, 7],
+    [13, 8],
+  ]) {
+    piece(scene, grid, tx, ty, 14, 0x8d5a3b, 0.16);
+    seats.push({ tx, ty, h: 14, name: 'sedia', by: null });
+  }
 
   // --- SALA GIOCHI
   for (const [tx, ty] of [
@@ -259,6 +324,8 @@ export function buildRoom(scene: Phaser.Scene, grid: Grid) {
   }
   // pianoforte
   for (const ty of [1, 2]) piece(scene, grid, 22, ty, 44, 0x161616);
+  things.push({ kind: 'pianoforte', name: 'Pianoforte', tiles: [{ tx: 22, ty: 1 }, { tx: 22, ty: 2 }] });
+  tag(scene, 22, 1.5, 50, 'PIANOFORTE');
   {
     const a = toScreen(21.58, 0.6);
     const b = toScreen(21.58, 2.4);
@@ -269,6 +336,8 @@ export function buildRoom(scene: Phaser.Scene, grid: Grid) {
   // cabinato arcade e jukebox
   piece(scene, grid, 16, 0, 70, 0x3a0ca3);
   piece(scene, grid, 20, 0, 60, 0xb5179e);
+  things.push({ kind: 'jukebox', name: 'Jukebox', tiles: [{ tx: 20, ty: 0 }] });
+  tag(scene, 20, 0, 64, 'JUKEBOX');
   {
     const g = scene.add.graphics().setDepth(depthOf(20, 0, 1));
     const c1 = toScreen(16, 0);
@@ -287,8 +356,10 @@ export function buildRoom(scene: Phaser.Scene, grid: Grid) {
     [17, 10, 0x80ed99],
   ] as const) {
     piece(scene, grid, tx, ty, 12, col, 0.12);
+    seats.push({ tx, ty, h: 12, name: 'pouf', by: null });
   }
   plant(scene, grid, 22, 11);
+  return { seats, things };
 }
 
 function plant(scene: Phaser.Scene, grid: Grid, tx: number, ty: number) {

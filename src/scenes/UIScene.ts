@@ -150,7 +150,7 @@ export class UIScene extends Phaser.Scene {
     const bg = this.add.rectangle(0, 0, W, H, 0x0c0912, 0.96).setOrigin(0).setInteractive();
     const title = this.txt(W / 2, 70, 'Come si gioca', 34, '#ffd166', true).setOrigin(0.5);
     const steps = [
-      ['1', 'Tocca il pavimento per muoverti tra Salotto, Cucina e Sala giochi.'],
+      ['1', 'Tocca il pavimento per muoverti tra Salotto, Cucina e Sala giochi. Tocca divani, sedie e pouf per sederti; armadio, frigo, pianoforte e jukebox per usarli.'],
       ['2', 'Premi un pulsante in basso per attaccare il concorrente più vicino (o quello che hai toccato).'],
       ['3', 'Tempo comico: dici la preparazione, poi tocca quando i due cerchi combaciano. Insisti sullo stesso bersaglio per la combo.'],
       ['4', 'Chi ti punta ha un punto esclamativo rosso: puoi scappare. Se ti prende, ascolta la battuta e supera la prova per non ridere.'],

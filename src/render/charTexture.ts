@@ -4,6 +4,8 @@ import type { Look, Species } from '../data/characters';
 export const CHAR_W = 48;
 export const CHAR_H = 84;
 const RES = 2; // texture a doppia risoluzione
+/** spazio extra in alto per cappelli e travestimenti alti */
+export const PAD = 18;
 
 type Mood = 'flat' | 'smile' | 'laugh';
 type G = Phaser.GameObjects.Graphics;
@@ -388,13 +390,183 @@ function accessory(g: G, a: Anchor, kind: number) {
 }
 
 /** Disegna una creatura e la salva come texture. */
+export interface CostumeDef {
+  id: string;
+  name: string;
+  hat: boolean;
+  cape?: number;
+  draw: (g: G, a: Anchor) => void;
+}
+
+/** Travestimenti dell'armadio: si disegnano sopra (e il mantello dietro) a qualsiasi specie. */
+export const COSTUMES: CostumeDef[] = [
+  {
+    id: 'pirata',
+    name: 'pirata',
+    hat: true,
+    draw(g, a) {
+      g.fillStyle(0x1b1b1b);
+      g.fillTriangle(a.fx - 14, a.top + 2, a.fx + 14, a.top + 2, a.fx, a.top - 12);
+      g.fillEllipse(a.fx, a.top + 1, 30, 6);
+      g.fillStyle(0xffffff);
+      g.fillCircle(a.fx, a.top - 4, 2.4);
+      g.fillStyle(0x111111);
+      g.fillCircle(a.fx + 4.5, a.fy, 3.4);
+      g.lineStyle(1.2, 0x111111);
+      g.lineBetween(a.fx - 10, a.fy - 5, a.fx + 12, a.fy - 2);
+    },
+  },
+  {
+    id: 'chef',
+    name: 'cuoco',
+    hat: true,
+    draw(g, a) {
+      g.fillStyle(0xffffff);
+      g.fillRect(a.fx - 8, a.top - 8, 16, 9);
+      g.fillCircle(a.fx - 6, a.top - 10, 6);
+      g.fillCircle(a.fx + 6, a.top - 10, 6);
+      g.fillCircle(a.fx, a.top - 14, 7);
+      g.lineStyle(1, 0xdddddd);
+      g.lineBetween(a.fx - 8, a.top - 1, a.fx + 8, a.top - 1);
+    },
+  },
+  {
+    id: 're',
+    name: 're',
+    hat: true,
+    cape: 0xb5179e,
+    draw(g, a) {
+      g.fillStyle(0xffd166);
+      g.fillRect(a.fx - 9, a.top - 6, 18, 7);
+      g.fillTriangle(a.fx - 9, a.top - 6, a.fx - 5, a.top - 6, a.fx - 7, a.top - 13);
+      g.fillTriangle(a.fx - 2, a.top - 6, a.fx + 2, a.top - 6, a.fx, a.top - 15);
+      g.fillTriangle(a.fx + 5, a.top - 6, a.fx + 9, a.top - 6, a.fx + 7, a.top - 13);
+      g.fillStyle(0xef476f);
+      g.fillCircle(a.fx, a.top - 3, 1.8);
+    },
+  },
+  {
+    id: 'clown',
+    name: 'clown',
+    hat: false,
+    draw(g, a) {
+      const cols = [0xef476f, 0xffd166, 0x56cfe1, 0x80ed99];
+      for (let i = 0; i < 6; i++) {
+        g.fillStyle(cols[i % 4]);
+        g.fillCircle(a.fx - a.headR + 2 + (i % 2) * 3, a.top + 2 + i * 2.5, 4);
+        g.fillCircle(a.fx + a.headR - 2 - (i % 2) * 3, a.top + 2 + i * 2.5, 4);
+      }
+      g.fillStyle(0xe63946);
+      g.fillCircle(a.fx, a.fy + 3.5, 3.6);
+      g.fillStyle(0xffffff, 0.7);
+      g.fillCircle(a.fx - 1, a.fy + 2.4, 1);
+    },
+  },
+  {
+    id: 'mago',
+    name: 'mago',
+    hat: true,
+    cape: 0x3a0ca3,
+    draw(g, a) {
+      g.fillStyle(0x3a0ca3);
+      g.fillTriangle(a.fx - 11, a.top + 2, a.fx + 11, a.top + 2, a.fx + 3, a.top - 22);
+      g.fillEllipse(a.fx, a.top + 2, 28, 5);
+      g.fillStyle(0xffd166);
+      g.fillCircle(a.fx - 2, a.top - 6, 1.6);
+      g.fillCircle(a.fx + 3, a.top - 13, 1.3);
+      g.fillCircle(a.fx + 4, a.top - 2, 1.1);
+    },
+  },
+  {
+    id: 'eroe',
+    name: 'supereroe',
+    hat: false,
+    cape: 0xd62828,
+    draw(g, a) {
+      g.fillStyle(0x1d3557);
+      g.fillRoundedRect(a.fx - 11, a.fy - 3.5, 22, 7, 3);
+      g.fillStyle(0xffffff);
+      g.fillCircle(a.fx - 4.5, a.fy, 1.8);
+      g.fillCircle(a.fx + 4.5, a.fy, 1.8);
+    },
+  },
+  {
+    id: 'diva',
+    name: 'diva',
+    hat: false,
+    draw(g, a) {
+      g.fillStyle(0xff70a6);
+      for (let i = 0; i < 9; i++) g.fillCircle(a.fx - 14 + i * 3.5, a.neck + 1 + Math.sin(i) * 1.5, 3.4);
+      g.fillStyle(0x111111);
+      g.fillRoundedRect(a.fx - 10, a.fy - 3, 8.5, 6, 2.5);
+      g.fillRoundedRect(a.fx + 1.5, a.fy - 3, 8.5, 6, 2.5);
+      g.lineStyle(1.2, 0x111111);
+      g.lineBetween(a.fx - 2, a.fy - 1, a.fx + 2, a.fy - 1);
+    },
+  },
+  {
+    id: 'vichingo',
+    name: 'vichingo',
+    hat: true,
+    draw(g, a) {
+      g.fillStyle(0xf1ece2);
+      g.fillTriangle(a.fx - 10, a.top + 1, a.fx - 17, a.top - 12, a.fx - 6, a.top - 3);
+      g.fillTriangle(a.fx + 10, a.top + 1, a.fx + 17, a.top - 12, a.fx + 6, a.top - 3);
+      g.fillStyle(0x8d99ae);
+      g.fillEllipse(a.fx, a.top + 1, 24, 14);
+      g.fillStyle(0x6c757d);
+      g.fillRect(a.fx - 12, a.top + 3, 24, 3);
+    },
+  },
+  {
+    id: 'astronauta',
+    name: 'astronauta',
+    hat: true,
+    draw(g, a) {
+      g.fillStyle(0xbde0fe, 0.3);
+      g.fillCircle(a.fx, a.fy - 2, a.headR + 6);
+      g.lineStyle(2, 0xffffff, 0.9);
+      g.strokeCircle(a.fx, a.fy - 2, a.headR + 6);
+      g.fillStyle(0xffffff, 0.7);
+      g.fillEllipse(a.fx - 6, a.fy - 10, 6, 3);
+    },
+  },
+  {
+    id: 'cowboy',
+    name: 'cowboy',
+    hat: true,
+    draw(g, a) {
+      g.fillStyle(0x8d5a3b);
+      g.fillEllipse(a.fx, a.top + 1, 34, 7);
+      g.fillRoundedRect(a.fx - 8, a.top - 10, 16, 11, 4);
+      g.fillStyle(0x4a3528);
+      g.fillRect(a.fx - 8, a.top - 2, 16, 2);
+    },
+  },
+];
+
+export function costumeById(id?: string) {
+  return COSTUMES.find((c) => c.id === id);
+}
+
+function cape(g: G, color: number) {
+  g.fillStyle(color);
+  g.fillTriangle(24, 40, 6, 80, 42, 80);
+  g.fillStyle(0x000000, 0.18);
+  g.fillTriangle(24, 46, 14, 80, 34, 80);
+}
+
 export function makeCharTexture(scene: Phaser.Scene, key: string, look: Look, mood: Mood = 'flat'): Anchor {
   if (scene.textures.exists(key)) scene.textures.remove(key);
   const g = scene.make.graphics({ x: 0, y: 0 }, false);
   g.scaleCanvas(RES, RES);
+  g.translateCanvas(0, PAD);
+  const cos = costumeById(look.costume);
+  if (cos?.cape) cape(g, cos.cape);
   const a = DRAW[look.species](g, look, mood);
-  accessory(g, a, look.accessory);
-  g.generateTexture(key, CHAR_W * RES, CHAR_H * RES);
+  accessory(g, a, cos?.hat && (look.accessory === 2 || look.accessory === 3 || look.accessory === 5) ? 0 : look.accessory);
+  cos?.draw(g, a);
+  g.generateTexture(key, CHAR_W * RES, (CHAR_H + PAD) * RES);
   g.destroy();
   return a;
 }

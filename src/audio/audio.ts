@@ -172,7 +172,7 @@ class GameAudio {
     this.beat = 0;
     const tick = () => {
       if (!this.ctx || !this.music) return;
-      const spb = 60 / (104 + this.tension * 24) / 2; // ottavi
+      const spb = 60 / (104 + this.tension * 24 + (this.boosted ? 36 : 0)) / 2; // ottavi
       while (this.nextBeat < this.ctx.currentTime + 0.4) {
         const t = this.nextBeat;
         const step = this.beat % 32; // 4 battute da 8 ottavi
@@ -398,6 +398,62 @@ class GameAudio {
     if (!this.ok) return;
     const t = this.ctx!.currentTime;
     this.tone(hi ? 1800 : 1200, t, 0.04, { type: 'square', gain: 0.05, filter: 4000 });
+  }
+
+  /** Gallina o papera di gomma strizzata. */
+  squeak() {
+    if (!this.ok) return;
+    const t = this.ctx!.currentTime;
+    this.tone(900, t, 0.22, { type: 'square', gain: 0.1, to: 1700, filter: 3000, q: 6 });
+    this.tone(1500, t + 0.24, 0.3, { type: 'square', gain: 0.08, to: 700, filter: 3000, q: 6 });
+  }
+
+  /** Trombetta. */
+  honk() {
+    if (!this.ok) return;
+    const t = this.ctx!.currentTime;
+    for (let i = 0; i < 3; i++) this.tone(i === 2 ? 233 : 311, t + i * 0.22, i === 2 ? 0.4 : 0.16, { type: 'sawtooth', gain: 0.16, filter: 1800, q: 3 });
+  }
+
+  /** Pentola in testa. */
+  clang() {
+    if (!this.ok) return;
+    const t = this.ctx!.currentTime;
+    for (const f of [523, 787, 1243, 1601]) this.tone(f, t, 0.7, { type: 'sine', gain: 0.07 });
+    this.noise(t, 0.08, { gain: 0.2, f: 3000 });
+  }
+
+  /** Il pianoforte: arpeggio drammatico che finisce in una sigla scema. */
+  piano() {
+    if (!this.ok) return;
+    const t = this.ctx!.currentTime;
+    const seq = [57, 60, 64, 69, 72, 76, 81, 79, 76, 72, 67, 72, 76, 79, 84];
+    seq.forEach((n, i) => {
+      const at = t + i * (i < 7 ? 0.11 : 0.15);
+      this.tone(midi(n), at, 0.6, { type: 'triangle', gain: 0.16, filter: 3500 });
+      this.tone(midi(n + 12), at, 0.4, { type: 'sine', gain: 0.05 });
+    });
+  }
+
+  /** Il jukebox accelera la musica per un po'. */
+  private boostUntil = 0;
+  jukebox() {
+    if (!this.ok || !this.ctx) return;
+    this.boostUntil = this.ctx.currentTime + 15;
+    const t = this.ctx.currentTime;
+    [72, 76, 79, 84, 79, 76, 72].forEach((n, i) => this.tone(midi(n), t + i * 0.08, 0.15, { type: 'square', gain: 0.07, filter: 2500 }));
+  }
+
+  get boosted() {
+    return !!this.ctx && this.ctx.currentTime < this.boostUntil;
+  }
+
+  /** Frigo che si apre. */
+  fridge() {
+    if (!this.ok) return;
+    const t = this.ctx!.currentTime;
+    this.noise(t, 0.25, { gain: 0.12, type: 'lowpass', f: 600 });
+    this.tone(120, t, 0.9, { type: 'sine', gain: 0.08 });
   }
 
   // ------------------------------------------------------------ voce

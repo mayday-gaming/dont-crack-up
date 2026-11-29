@@ -14,6 +14,7 @@ export interface Gag {
   power: number;
   tormentone?: boolean;
   fresh?: number;
+  prop?: string;
 }
 
 export interface Who {
@@ -89,6 +90,7 @@ export class GagGen {
     const it = this.leastUsed(pool, (p) => p.k);
     const g = this.fill(it.raw, it.k, prop.style, 'oggetto', actor, target);
     if (prop.special) g.power *= 1.6;
+    g.prop = prop.id;
     return g;
   }
 

@@ -131,6 +131,7 @@ export interface Look {
   color2: number;
   accessory: number; // 0 nessuno, 1 occhiali, 2 cilindro, 3 cappellino, 4 papillon, 5 cuffie
   height: number; // scala verticale
+  costume?: string; // travestimento dall'armadio
 }
 
 export interface CharacterDef {

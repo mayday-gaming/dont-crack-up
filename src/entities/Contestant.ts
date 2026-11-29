@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
-import { type CharacterDef, STYLE_COLOR, TEMPER } from '../data/characters';
+import { type CharacterDef, type Look, STYLE_COLOR, TEMPER } from '../data/characters';
+import type { Seat } from '../render/room';
 import type { PropDef } from '../data/jokes';
-import { makeCharTexture } from '../render/charTexture';
+import { CHAR_H, makeCharTexture } from '../render/charTexture';
 import { propKey } from '../render/icons';
 import { toScreen, type Pt } from '../systems/iso';
 import { FONT } from '../layout';
@@ -45,6 +46,9 @@ export class Contestant {
   isGuest = false;
   customShort?: string;
   grudge: Contestant | null = null;
+  seat: Seat | null = null;
+  /** fine del bonus travestimento (secondi di gioco) */
+  costumeUntil = 0;
   private texKey: string;
   private bubbleHalf = 0;
   private bubbleH = 0;
@@ -64,10 +68,10 @@ export class Contestant {
     this.ring = scene.add.ellipse(0, 0, 44, 18).setStrokeStyle(2.5, isPlayer ? 0x00e5ff : 0xffd166).setVisible(isPlayer);
     this.sprite = scene.add.image(0, 2, `${this.texKey}-flat`).setOrigin(0.5, 1).setScale(0.45, 0.45 * def.look.height);
     // area di tocco generosa: si tocca col dito, non col mouse
-    this.sprite.setInteractive(new Phaser.Geom.Rectangle(-24, -10, 144, 190), Phaser.Geom.Rectangle.Contains);
+    this.sprite.setInteractive(new Phaser.Geom.Rectangle(-24, 20, 144, 210), Phaser.Geom.Rectangle.Contains);
     this.sprite.setData('contestant', this);
 
-    const top = -this.sprite.displayHeight - 4;
+    const top = -CHAR_H * 0.9 * def.look.height - 4;
     // da coordinate della texture (48×84 logici) a coordinate del container
     const sx = 0.9;
     const sy = 0.9 * def.look.height;
@@ -119,6 +123,11 @@ export class Contestant {
     this.drawBar();
   }
 
+  /** altezza del personaggio senza lo spazio extra della texture */
+  get headH() {
+    return CHAR_H * 0.9 * this.def.look.height;
+  }
+
   get short() {
     return this.customShort ?? this.def.name.split(' ')[0];
   }
@@ -144,17 +153,18 @@ export class Contestant {
   }
 
   syncDepth() {
-    this.container.setDepth(this.container.y + 1);
+    this.container.setDepth(this.seat ? toScreen(this.seat.tx, this.seat.ty).y + 15 : this.container.y + 1);
     if (this.bubble) {
       const h = this.bubbleHalf;
       this.bubble.setPosition(
         Phaser.Math.Clamp(this.container.x, h + 90, 1220 - h),
-        Math.max(this.bubbleH + 4, this.container.y - this.sprite.displayHeight - 22),
+        Math.max(this.bubbleH + 4, this.container.y - this.headH - 22),
       );
     }
   }
 
   walk(path: Pt[], stepMs: number, onDone?: () => void) {
+    this.standUp();
     this.walkTween?.stop();
     if (!path.length) {
       this.moving = false;
@@ -265,6 +275,68 @@ export class Contestant {
     }
   }
 
+  /** Si siede: resta sulla casella del mobile, un po' più in alto e più basso. */
+  sit(seat: Seat) {
+    this.stop();
+    this.standUp();
+    seat.by = this;
+    this.seat = seat;
+    this.tx = seat.tx;
+    this.ty = seat.ty;
+    const s = toScreen(seat.tx, seat.ty);
+    this.scene.tweens.add({
+      targets: this.container,
+      x: s.x,
+      y: s.y - seat.h + 6,
+      duration: 220,
+      onUpdate: () => this.syncDepth(),
+    });
+    this.sprite.setScale(0.45, 0.45 * this.def.look.height * 0.86);
+    this.syncDepth();
+  }
+
+  standUp() {
+    if (!this.seat) return;
+    this.seat.by = null;
+    this.seat = null;
+    this.sprite.setScale(0.45, 0.45 * this.def.look.height);
+    const s = toScreen(this.tx, this.ty);
+    this.container.setPosition(s.x, s.y);
+    this.syncDepth();
+  }
+
+  /** Cambia aspetto (travestimento): rigenera le texture e i dettagli sulla faccia. */
+  restyle(look: Look) {
+    this.def.look = look;
+    const a = makeCharTexture(this.scene, `${this.texKey}-flat`, look, 'flat');
+    makeCharTexture(this.scene, `${this.texKey}-smile`, look, 'smile');
+    makeCharTexture(this.scene, `${this.texKey}-laugh`, look, 'laugh');
+    this.sprite.setTexture(`${this.texKey}-${this.mood}`);
+    const sy = 0.9 * look.height;
+    this.faceX = (a.fx - 24) * 0.9;
+    this.faceY = 2 + (a.fy - 84) * sy;
+    this.blush.clear();
+    this.blush.fillStyle(0xff5d8f, 0.55);
+    this.blush.fillEllipse(this.faceX - 8, this.faceY + 4, 7, 4);
+    this.blush.fillEllipse(this.faceX + 8, this.faceY + 4, 7, 4);
+    this.sweat.setPosition(this.faceX + 13, this.faceY - 8);
+    // nuvola di fumo del cambio
+    for (let i = 0; i < 8; i++) {
+      const p = this.scene.add.circle(0, -30, 6 + Math.random() * 6, 0xffffff, 0.85);
+      this.container.add(p);
+      const ang = (i / 8) * Math.PI * 2;
+      this.scene.tweens.add({
+        targets: p,
+        x: Math.cos(ang) * 26,
+        y: -30 + Math.sin(ang) * 20,
+        alpha: 0,
+        scale: 1.6,
+        duration: 500,
+        onComplete: () => p.destroy(),
+      });
+    }
+  }
+
   refresh() {
     this.drawBar();
     if (this.holding) this.holdIcon.setTexture(propKey(this.holding.id)).setVisible(true);
@@ -304,6 +376,7 @@ export class Contestant {
   }
 
   destroy() {
+    if (this.seat) this.seat.by = null;
     this.clearBubble();
     this.walkTween?.stop();
     this.container.destroy();

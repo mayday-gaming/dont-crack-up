@@ -15,7 +15,8 @@ import * as J from '../data/jokes';
 import { Contestant } from '../entities/Contestant';
 import { DPR, FONT, TOP, VIEW_H, W } from '../layout';
 import { makeIcons, propKey } from '../render/icons';
-import { buildRoom } from '../render/room';
+import { buildRoom, type RoomInfo, type Seat, type Thing } from '../render/room';
+import { COSTUMES } from '../render/charTexture';
 import { type Gag, GagGen } from '../systems/gagGen';
 import { areaOf, DOOR, dist, GH, Grid, GW, inGrid, manhattan, type Pt, toScreen } from '../systems/iso';
 import type { ActionId, UiEvent } from '../ui/events';
@@ -87,6 +88,8 @@ export class GameScene extends Phaser.Scene {
   comboN = 0;
   comboT = -99;
   heartT = 0;
+  room!: RoomInfo;
+  thingCd = new Map<string, number>();
   // rientro
   playerOut = false;
   reentryUsed = false;
@@ -122,7 +125,8 @@ export class GameScene extends Phaser.Scene {
 
     makeIcons(this);
     this.grid = new Grid();
-    buildRoom(this, this.grid);
+    this.room = buildRoom(this, this.grid);
+    this.thingCd = new Map();
     this.comboTarget = null;
     this.comboN = 0;
     this.comboT = -99;
@@ -169,7 +173,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.ticker('Si comincia! Chi ride due volte è fuori.');
-    this.feed('Regia', 'Benvenuto! Ci sono tre stanze: Salotto, Cucina e Sala giochi. Per ora nessuno ti attacca: prova a far ridere qualcuno!', 0xffd166, 2, 7000);
+    this.feed('Regia', 'Benvenuto! Per ora nessuno ti attacca. Prova l\'armadio dei travestimenti qui dietro, siediti sul divano o fai ridere qualcuno!', 0xffd166, 2, 7000);
   }
 
   // ------------------------------------------------------------ ui bridge
@@ -306,6 +310,13 @@ export class GameScene extends Phaser.Scene {
     }
     if (!this.player.alive || this.player.laughing) return;
     const wp = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+    // mobili: si toccano anche più in alto della loro casella
+    const it = this.interactableAt(wp.x, wp.y);
+    if (it) {
+      audio.click();
+      this.goInteract(this.player, it);
+      return;
+    }
     const t = this.tileAt(wp.x, wp.y);
     if (!t) return;
     const goal: Pt | null = this.isFree(t.tx, t.ty, this.player) ? t : this.freeNear(t, this.player, 1);
@@ -365,9 +376,279 @@ export class GameScene extends Phaser.Scene {
 
   // ------------------------------------------------------------ comedy core
 
+  // ------------------------------------------------------------ ambiente
+
+  interactableAt(x: number, y: number): Seat | Thing | null {
+    for (let k = 0; k <= 3; k++) {
+      const t = this.tileAt(x, y + k * 16);
+      if (!t) continue;
+      const seat = this.room.seats.find((s) => s.tx === t.tx && s.ty === t.ty);
+      if (seat) return seat;
+      const thing = this.room.things.find((th) => th.tiles.some((q) => q.tx === t.tx && q.ty === t.ty));
+      if (thing) return thing;
+    }
+    return null;
+  }
+
+  private isSeat(x: Seat | Thing): x is Seat {
+    return (x as Seat).h !== undefined;
+  }
+
+  /** Va vicino al mobile e lo usa. */
+  goInteract(c: Contestant, it: Seat | Thing, onDone?: () => void) {
+    const tiles = this.isSeat(it) ? [{ tx: it.tx, ty: it.ty }] : it.tiles;
+    let best: Pt | null = null;
+    for (const t of tiles) {
+      const q = this.freeNear(t, c, 1);
+      if (q && (!best || dist(q, c.pos) < dist(best, c.pos))) best = q;
+    }
+    const adjacent = tiles.some((t) => manhattan(t, c.pos) <= 1);
+    const act = () => {
+      if (!c.alive || c.laughing || this.frozen) return;
+      this.useThing(c, it);
+      onDone?.();
+    };
+    if (adjacent) return act();
+    if (!best) return;
+    const path = this.grid.path(c.pos, best);
+    if (!path) return;
+    if (c.isPlayer) this.playerPending = false;
+    c.walk(path, c.isPlayer ? 150 : 220, act);
+  }
+
+  useThing(c: Contestant, it: Seat | Thing) {
+    if (this.isSeat(it)) {
+      if (it.by && it.by !== c) {
+        if (c.isPlayer) this.feed('Occupato', `Sul ${it.name} c'è già qualcuno.`, 0xbbbbbb, 1, 2000);
+        return;
+      }
+      c.sit(it);
+      if (c.isPlayer) this.feed('Seduto', `Ti sei seduto sul ${it.name}: ti rilassi e la risata scende più in fretta. Tocca il pavimento per alzarti.`, 0x80ed99, 2, 3500);
+      return;
+    }
+    const key = it.kind;
+    const ready = (this.thingCd.get(key) ?? 0) <= this.elapsed;
+    if (it.kind === 'armadio') return this.dress(c);
+    if (it.kind === 'frigo') return this.fridge(c);
+    if (!ready) {
+      if (c.isPlayer) this.feed(it.name, 'Qualcuno l\'ha appena usato. Riprova tra poco.', 0xbbbbbb, 1, 2000);
+      return;
+    }
+    this.thingCd.set(key, this.elapsed + 14);
+    if (it.kind === 'pianoforte') this.playPiano(c);
+    else this.playJukebox(c);
+  }
+
+  /** Armadio: ti travesti. Gli altri ti vedono e per un po' le tue gag valgono di più. */
+  dress(c: Contestant) {
+    const options = COSTUMES.filter((x) => x.id !== c.def.look.costume);
+    const cos = pick(options);
+    c.restyle({ ...c.def.look, costume: cos.id });
+    c.costumeUntil = this.elapsed + 30;
+    audio.whoosh();
+    if (c.isPlayer || this.nearPlayer(c, 6)) audio.fanfare();
+    this.floatText(c, `travestito da ${cos.name}`, '#b388eb', -18);
+    if (c.isPlayer) {
+      this.feed('Armadio', `Ti sei travestito da ${cos.name}! Per 30 secondi le tue gag fanno più effetto.`, 0xb388eb, 3, 3500);
+    } else if (this.nearPlayer(c, 8)) {
+      this.ticker(`${c.short} si è travestito da ${cos.name}.`);
+    }
+    // l'effetto sorpresa: chi è vicino fatica a restare serio
+    for (const o of this.alive()) {
+      if (o === c || dist(o.pos, c.pos) > 3) continue;
+      if (o.isPlayer) this.applyLaugh(o, 5);
+      else this.applyLaugh(o, 8 * o.temper.gain, undefined, c);
+    }
+  }
+
+  fridge(c: Contestant) {
+    audio.fridge();
+    if (c.holding) {
+      if (c.isPlayer) this.feed('Frigo', 'Hai già qualcosa in mano. Usalo prima!', 0xbbbbbb, 1, 2000);
+      return;
+    }
+    const food = J.PROPS.filter((p) => ['banana', 'spaghetti', 'ananas'].includes(p.id));
+    const p = pick(food);
+    c.holding = p;
+    c.refresh();
+    c.say(`*apre il frigo e tira fuori ${p.id === 'spaghetti' ? 'gli spaghetti' : p.id === 'ananas' ? "un ananas" : 'una banana'}, serissimo*`, 2000);
+    if (c.isPlayer) this.feed('Frigo', `Hai preso: ${p.name}. Usalo col pulsante Oggetto!`, 0x00e5ff, 2, 3000);
+  }
+
+  playPiano(c: Contestant) {
+    c.busy = true;
+    const line = pick([
+      '*attacca una melodia struggentissima... che diventa la sigla di un cartone animato*',
+      '*suona il "Notturno" di Chopin con due dita e il gomito*',
+      '*fa un concerto drammatico, poi chiude il coperchio sulle proprie dita*',
+    ]);
+    c.say(line.replace('*', `*${c.short} `), 3800);
+    if (c.isPlayer || this.nearPlayer(c, 7)) audio.piano();
+    if (c.isPlayer) this.feed('Pianoforte', 'Tutti quelli vicini al pianoforte ti sentono suonare!', 0xff70a6, 2, 3000);
+    this.later(2200, () => {
+      if (this.over || !c.alive) return;
+      const gag = this.gen.custom(line, 'piano', 'musicale', 'evento', c.who, null, 24);
+      gag.fresh = this.gen.freshness(gag);
+      this.gen.record(gag);
+      for (const o of this.alive()) if (o !== c && dist(o.pos, c.pos) <= 4.5) this.hit(o, gag, c, 1, false);
+    });
+    this.later(3800, () => (c.busy = false));
+  }
+
+  playJukebox(c: Contestant) {
+    c.busy = true;
+    c.say(`*${c.short} mette su un pezzo e parte un balletto scatenato*`, 3000);
+    if (c.isPlayer || this.nearPlayer(c, 8)) audio.jukebox();
+    if (c.isPlayer) this.feed('Jukebox', 'Hai messo la musica: chi è vicino non resiste e balla!', 0xff9f1c, 2, 3000);
+    const dancers = this.alive().filter((o) => dist(o.pos, c.pos) <= 5);
+    for (const o of dancers) {
+      if (o.seat || o.laughing) continue;
+      this.tweens.add({ targets: o.sprite, y: -7, yoyo: true, repeat: 7, duration: 160, delay: Math.random() * 200, onComplete: () => o.sprite.setY(2) });
+      this.tweens.add({ targets: o.sprite, angle: { from: -8, to: 8 }, yoyo: true, repeat: 7, duration: 160, onComplete: () => o.sprite.setAngle(0) });
+    }
+    this.later(1600, () => {
+      if (this.over || !c.alive) return;
+      const gag = this.gen.custom('*balletto scatenato*', 'jukebox', 'fisico', 'evento', c.who, null, 18);
+      gag.fresh = this.gen.freshness(gag);
+      this.gen.record(gag);
+      for (const o of dancers) if (o !== c && o.alive) this.hit(o, gag, c, 1, false);
+    });
+    this.later(3000, () => (c.busy = false));
+  }
+
+  /** Mostra l'oggetto in mano mentre viene usato, con un'animazione per ogni tipo. */
+  propShow(actor: Contestant, id: string, dur: number, target: Contestant) {
+    const key = `prop-${id}`;
+    const img = this.add.image(18, -30, key).setScale(0.55);
+    actor.container.add(img);
+    const fx = actor.faceX;
+    const fy = actor.faceY;
+    const end = () => this.tweens.add({ targets: img, alpha: 0, duration: 250, onComplete: () => img.destroy() });
+    const hold = (ms: number) => this.later(ms, end);
+    switch (id) {
+      case 'banana':
+        this.tweens.add({ targets: img, x: fx + 10, y: fy + 2, angle: -70, duration: 300 });
+        this.tweens.add({ targets: img, angle: -60, yoyo: true, repeat: 6, duration: 160, delay: 320 });
+        audio.tick(true);
+        hold(dur);
+        break;
+      case 'trombetta':
+        this.tweens.add({ targets: img, x: fx + 14, y: fy + 4, duration: 250 });
+        this.tweens.add({ targets: img, scale: 0.7, yoyo: true, repeat: 2, duration: 200, delay: 260 });
+        this.later(260, () => audio.honk());
+        hold(dur);
+        break;
+      case 'gallina':
+      case 'papera':
+        this.tweens.add({ targets: img, scaleY: 0.32, yoyo: true, repeat: 3, duration: 140 });
+        audio.squeak();
+        if (id === 'papera') {
+          // vola sulla testa del bersaglio
+          this.later(700, () => {
+            if (!img.active) return;
+            const wx = actor.container.x + img.x;
+            const wy = actor.container.y + img.y;
+            img.destroy();
+            const fly = this.add.image(wx, wy, key).setScale(0.55).setDepth(24000);
+            const tx = target.container.x + target.faceX;
+            const ty = target.container.y - target.headH + 4;
+            this.tweens.add({ targets: fly, x: tx, duration: 450, ease: 'Linear' });
+            this.tweens.add({
+              targets: fly,
+              y: Math.min(wy, ty) - 40,
+              duration: 225,
+              yoyo: true,
+              ease: 'Quad.Out',
+              onComplete: () => {
+                fly.setPosition(tx, ty);
+                this.later(dur - 1300, () => this.tweens.add({ targets: fly, alpha: 0, duration: 250, onComplete: () => fly.destroy() }));
+              },
+            });
+          });
+        } else hold(dur);
+        break;
+      case 'baffi':
+        this.tweens.add({ targets: img, x: fx, y: fy + 5, scale: 0.4, duration: 280 });
+        hold(dur);
+        break;
+      case 'occhiali':
+        this.tweens.add({ targets: img, x: fx, y: fy, scale: 0.5, duration: 280 });
+        hold(dur);
+        break;
+      case 'parrucca':
+      case 'pentola':
+        this.tweens.add({ targets: img, x: fx, y: -actor.headH + 6, scale: 0.6, duration: 300 });
+        if (id === 'pentola') this.later(300, () => audio.clang());
+        hold(dur);
+        break;
+      case 'palloncino':
+        this.tweens.add({ targets: img, y: -actor.headH - 22, duration: 600, ease: 'Sine.Out' });
+        this.tweens.add({ targets: img, x: 22, yoyo: true, repeat: 4, duration: 400 });
+        hold(dur);
+        break;
+      case 'carta':
+        this.tweens.add({ targets: img, angle: 360, repeat: 2, duration: 500 });
+        hold(dur);
+        break;
+      case 'ananas':
+        this.tweens.add({ targets: img, x: 0, y: -26, duration: 250 });
+        this.tweens.add({ targets: img, angle: { from: -18, to: 18 }, yoyo: true, repeat: 5, duration: 300 });
+        hold(dur);
+        break;
+      case 'spaghetti':
+        this.tweens.add({ targets: img, x: fx, y: -actor.headH + 4, scale: 0.6, duration: 300 });
+        hold(dur);
+        break;
+      case 'mistero': {
+        this.tweens.add({ targets: img, scale: 0.9, yoyo: true, duration: 220 });
+        audio.fanfare();
+        for (let i = 0; i < 14; i++) {
+          const col = Phaser.Utils.Array.GetRandom([0xff70a6, 0xffd166, 0x56cfe1, 0x80ed99, 0xb388eb]);
+          const p = this.add.rectangle(18, -36, 4, 7, col);
+          actor.container.add(p);
+          this.tweens.add({
+            targets: p,
+            x: 18 + (Math.random() - 0.5) * 80,
+            y: -36 - 30 - Math.random() * 40,
+            angle: 360,
+            alpha: 0,
+            duration: 900,
+            onComplete: () => p.destroy(),
+          });
+        }
+        hold(dur);
+        break;
+      }
+      default:
+        hold(dur);
+    }
+  }
+
+  /** Un po' di movimento del corpo per facce e imitazioni. */
+  bodyShow(actor: Contestant, kind: string) {
+    const sp = actor.sprite;
+    const sx = sp.scaleX;
+    const sy = sp.scaleY;
+    if (kind === 'faccia') {
+      this.tweens.add({ targets: sp, scaleX: sx * 1.18, scaleY: sy * 0.86, yoyo: true, repeat: 3, duration: 180, onComplete: () => sp.setScale(sx, sy) });
+    } else if (kind === 'imitazione') {
+      let n = 0;
+      this.time.addEvent({ delay: 260, repeat: 5, callback: () => sp.setFlipX(++n % 2 === 0) });
+      this.tweens.add({ targets: sp, y: -4, yoyo: true, repeat: 5, duration: 130, onComplete: () => sp.setY(2) });
+    } else {
+      this.tweens.add({ targets: sp, y: -6, yoyo: true, duration: 160, onComplete: () => sp.setY(2) });
+    }
+  }
+
   performGag(actor: Contestant, target: Contestant, gag: Gag) {
     actor.busy = true;
     actor.face(target);
+    if (actor.costumeUntil > this.elapsed) gag.power *= 1.25;
+    const visible = actor.isPlayer || target.isPlayer || this.nearPlayer(actor, 7);
+    if (visible) {
+      if (gag.prop) this.propShow(actor, gag.prop, clamp(1600 + gag.text.length * 40, 2600, 6000), target);
+      else this.bodyShow(actor, gag.kind);
+    }
     gag.fresh = this.gen.freshness(gag);
     this.gen.record(gag);
     const dur = clamp(1600 + gag.text.length * 40, 2600, 6000);
@@ -676,6 +957,32 @@ export class GameScene extends Phaser.Scene {
     }
     if (c.wander <= 0) {
       c.wander = rand(3, 7);
+      // ogni tanto si gode l'ambiente: si traveste, si siede, suona
+      const r = Math.random();
+      if (r < 0.07) {
+        const wardrobe = this.room.things.find((t) => t.kind === 'armadio')!;
+        if (dist(wardrobe.tiles[0], c.pos) < 9) {
+          this.goInteract(c, wardrobe);
+          c.wander = rand(6, 10);
+          return;
+        }
+      } else if (r < 0.17 && !c.seat) {
+        const seat = this.room.seats.filter((s) => !s.by && dist(s, c.pos) < 6).sort((a, b) => dist(a, c.pos) - dist(b, c.pos))[0];
+        if (seat) {
+          this.goInteract(c, seat);
+          c.wander = rand(7, 12);
+          return;
+        }
+      } else if (r < 0.21) {
+        const th = this.room.things.find(
+          (t) => (t.kind === 'pianoforte' || t.kind === 'jukebox') && dist(t.tiles[0], c.pos) < 6 && (this.thingCd.get(t.kind) ?? 0) <= this.elapsed,
+        );
+        if (th) {
+          this.goInteract(c, th);
+          return;
+        }
+      }
+      if (c.seat) return;
       const special = this.props.find((p) => p.def.special);
       if (!c.holding && special && chance(0.5)) {
         this.aiGoTo(c, special);
@@ -1098,7 +1405,7 @@ export class GameScene extends Phaser.Scene {
 
   floatText(c: Contestant, text: string, color: string, dy = 0) {
     const x = c.container.x + rand(-8, 8);
-    const y = c.container.y - c.sprite.displayHeight - 34 + dy;
+    const y = c.container.y - c.headH - 34 + dy;
     const t = this.add
       .text(x, y, text, { fontFamily: FONT, fontSize: '15px', color, fontStyle: 'bold', stroke: '#000000', strokeThickness: 4 })
       .setOrigin(0.5)
@@ -1109,7 +1416,7 @@ export class GameScene extends Phaser.Scene {
 
   popIcon(c: Contestant, key: string) {
     const t = this.add
-      .image(c.container.x + 16, c.container.y - c.sprite.displayHeight - 8, key)
+      .image(c.container.x + 16, c.container.y - c.headH - 8, key)
       .setOrigin(0.5)
       .setDepth(24000)
       .setScale(0.2);
@@ -1135,7 +1442,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     for (const c of this.alive(true)) {
-      if (!c.laughing) c.meter = Math.max(0, c.meter - 1.1 * c.temper.decay * dt);
+      if (!c.laughing) c.meter = Math.max(0, c.meter - 1.1 * c.temper.decay * (c.seat ? 2.2 : 1) * dt);
       c.sprite.x = c.meter > 72 && !c.laughing ? rand(-1.2, 1.2) : 0;
       if (!c.isPlayer && !this.frozen) this.aiTick(c, dt);
     }
