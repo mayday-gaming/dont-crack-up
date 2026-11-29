@@ -1,10 +1,12 @@
 import Phaser from 'phaser';
+import { audio } from '../audio/audio';
 import {
   type CharacterDef,
   generateCharacter,
   ICONIC,
   playerDef,
   resetNicks,
+  SPECIES_PITCH,
   type Style,
   STYLE_COLOR,
   STYLES,
@@ -14,7 +16,7 @@ import { Contestant } from '../entities/Contestant';
 import { DPR, FONT, TOP, VIEW_H, W } from '../layout';
 import { buildRoom } from '../render/room';
 import { type Gag, GagGen } from '../systems/gagGen';
-import { DOOR, dist, GRID, Grid, inGrid, manhattan, type Pt, toScreen } from '../systems/iso';
+import { areaOf, DOOR, dist, GH, Grid, GW, inGrid, manhattan, type Pt, toScreen } from '../systems/iso';
 import type { ActionId, UiEvent } from '../ui/events';
 import { chance, clamp, pick, rand, shuffle, weightedPick } from '../util';
 import type { UIScene } from './UIScene';
@@ -34,11 +36,22 @@ export interface RankRow {
   warnings: number;
 }
 
+interface HostCall {
+  c: Contestant;
+  elim: boolean;
+  by?: Contestant;
+}
+
 const REACH = 2;
 const GRACE = 18; // secondi iniziali in cui nessuno attacca te
-const MAX_AI_GAGS = 2; // gag contemporanee dei concorrenti
-// l'imitazione ha già il suo pulsante
+const MAX_AI_GAGS = 3; // gag contemporanee dei concorrenti
+const GUEST_TIME = 60; // secondi di rientro come ospite
 const PLAYER_STYLES = STYLES.filter((s) => s !== 'imitatore');
+
+const HOSTS = [
+  { name: 'Mister Ciak', look: { species: 'robot' as const, color: 0xe9c46a, color2: 0xef476f, accessory: 2, height: 1.05 } },
+  { name: 'Madame Regia', look: { species: 'gufo' as const, color: 0x6a4c93, color2: 0xffd6f5, accessory: 4, height: 1.05 } },
+];
 
 export class GameScene extends Phaser.Scene {
   grid!: Grid;
@@ -63,6 +76,15 @@ export class GameScene extends Phaser.Scene {
   ui!: UIScene;
   dark!: Phaser.GameObjects.Rectangle;
   uiTick = 0;
+  // conduttori
+  hostQueue: HostCall[] = [];
+  hostBusy = false;
+  frozen = false;
+  hostN = 0;
+  // rientro
+  playerOut = false;
+  reentryUsed = false;
+  guestLeft = 0;
 
   constructor() {
     super('game');
@@ -84,21 +106,31 @@ export class GameScene extends Phaser.Scene {
     this.sceneUse = new Map();
     this.aiGags = 0;
     this.uiEvents = [];
+    this.hostQueue = [];
+    this.hostBusy = false;
+    this.frozen = false;
+    this.playerOut = false;
+    this.reentryUsed = false;
+    this.guestLeft = 0;
     this.offered = shuffle(PLAYER_STYLES).slice(0, 3);
 
     this.grid = new Grid();
     buildRoom(this, this.grid);
 
-    // --- cast
+    // --- cast, sparso nelle tre aree
     const name = ((this.registry.get('playerName') as string) || 'Novellino').slice(0, 14);
     resetNicks();
     const used = new Set<string>([name, ...ICONIC.map((c) => c.name.split(' ')[0])]);
     const defs: CharacterDef[] = [...ICONIC, ...Array.from({ length: 7 }, () => generateCharacter(used))];
-    this.player = new Contestant(this, playerDef(name), true, 6, 9);
+    this.player = new Contestant(this, playerDef(name), true, 4, 8);
     this.cast.push(this.player);
     const spots = shuffle(this.allFree()).filter((p) => manhattan(p, this.player.pos) > 1);
+    // almeno 3 concorrenti vicino a te, gli altri ovunque
+    const near = spots.filter((p) => p.tx <= 7);
+    const far = spots.filter((p) => p.tx > 7);
+    const chosen = [...near.slice(0, 3), ...shuffle([...far, ...near.slice(3)])];
     defs.forEach((d, i) => {
-      const s = spots[i];
+      const s = chosen[i];
       this.cast.push(new Contestant(this, d, false, s.tx, s.ty));
     });
     for (const c of this.cast) {
@@ -106,25 +138,28 @@ export class GameScene extends Phaser.Scene {
       c.wander = rand(1, 4);
     }
 
-    for (const p of shuffle(J.PROPS).slice(0, 6)) this.spawnProp(p);
+    for (const p of shuffle(J.PROPS).slice(0, 9)) this.spawnProp(p);
 
     // --- camera: la stanza sta nella finestra centrale e segue il giocatore
     const cam = this.cameras.main;
     cam.setViewport(0, TOP * DPR, W * DPR, VIEW_H * DPR);
     cam.setZoom(DPR);
-    cam.setBounds(70, 10, 820, 560);
+    cam.setBounds(90, 10, 1130, 720);
     cam.startFollow(this.player.container, true, 0.12, 0.12, 0, 40);
     cam.setBackgroundColor('#120e18');
 
-    this.dark = this.add.rectangle(480, 300, 3000, 3000, 0x000000).setDepth(15000).setAlpha(0);
+    this.dark = this.add.rectangle(650, 360, 4000, 4000, 0x000000).setDepth(15000).setAlpha(0);
 
     this.input.on('pointerdown', this.onPointer, this);
     this.scene.launch('ui');
     this.ui = this.scene.get('ui') as UIScene;
-    this.events.once('shutdown', () => this.scene.stop('ui'));
+    this.events.once('shutdown', () => {
+      this.scene.stop('ui');
+      audio.stopSpeech();
+    });
 
     this.ticker('🎬 Si comincia! Chi ride due volte è fuori.');
-    this.feed('Regia', 'Benvenuto nella stanza. Per ora nessuno ti attacca: guardati intorno e prova a far ridere qualcuno!', 0xffd166, 2, 7000);
+    this.feed('Regia', 'Benvenuto! Ci sono tre stanze: Salotto, Cucina e Sala giochi. Per ora nessuno ti attacca: prova a far ridere qualcuno!', 0xffd166, 2, 7000);
   }
 
   // ------------------------------------------------------------ ui bridge
@@ -141,8 +176,13 @@ export class GameScene extends Phaser.Scene {
 
   // ------------------------------------------------------------ helpers
 
+  /** I concorrenti in gara (l'ospite che rientra non conta). */
   alive(includeHidden = false) {
-    return this.cast.filter((c) => c.alive && (includeHidden || !c.hidden));
+    return this.cast.filter((c) => c.alive && !c.isGuest && (includeHidden || !c.hidden));
+  }
+
+  where(c: Contestant) {
+    return areaOf(c.tx).name;
   }
 
   isFree(tx: number, ty: number, except?: Contestant) {
@@ -157,7 +197,7 @@ export class GameScene extends Phaser.Scene {
 
   allFree(except?: Contestant): Pt[] {
     const out: Pt[] = [];
-    for (let x = 0; x < GRID; x++) for (let y = 0; y < GRID; y++) if (this.isFree(x, y, except)) out.push({ tx: x, ty: y });
+    for (let x = 0; x < GW; x++) for (let y = 0; y < GH; y++) if (this.isFree(x, y, except)) out.push({ tx: x, ty: y });
     return out;
   }
 
@@ -174,6 +214,10 @@ export class GameScene extends Phaser.Scene {
 
   nearPlayer(c: Contestant, r = 3.5) {
     return dist(c.pos, this.player.pos) <= r;
+  }
+
+  pitchOf(c: Contestant) {
+    return SPECIES_PITCH[c.def.look.species] ?? 1;
   }
 
   // ------------------------------------------------------------ props
@@ -206,8 +250,10 @@ export class GameScene extends Phaser.Scene {
     p.icon.destroy();
     c.holding = p.def;
     c.refresh();
-    if (c.isPlayer) this.feed('Tu', `Hai raccolto: ${p.def.icon} ${p.def.name}. Usalo col pulsante Oggetto!`, 0x00e5ff, 2, 3000);
-    else if (p.def.special) this.ticker(`🎁 ${c.short} ha preso la scatola misteriosa!`);
+    if (c.isPlayer) {
+      audio.pop();
+      this.feed('Tu', `Hai raccolto: ${p.def.icon} ${p.def.name}. Usalo col pulsante Oggetto!`, 0x00e5ff, 2, 3000);
+    } else if (p.def.special) this.ticker(`🎁 ${c.short} ha preso la scatola misteriosa!`);
   }
 
   respawnLater(def: J.PropDef) {
@@ -221,14 +267,14 @@ export class GameScene extends Phaser.Scene {
 
   onPointer(pointer: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) {
     if (this.over) return;
-    // solo tocchi dentro la finestra sulla stanza
     const ly = pointer.y / DPR;
     if (ly < TOP || ly > TOP + VIEW_H) return;
-    if (this.ui?.resist?.active) return;
+    if (this.ui?.resist?.active || this.frozen) return;
     const hit = over
       .map((o) => (o.getData ? (o.getData('contestant') as Contestant | undefined) : undefined))
-      .find((c) => c && c.alive && !c.isPlayer && !c.hidden);
+      .find((c) => c && c.alive && !c.isPlayer && !c.hidden && !c.isGuest);
     if (hit) {
+      audio.click();
       this.select(hit);
       this.feed('Bersaglio', `Hai scelto ${hit.short}. Ora premi un pulsante qui sotto per provare a farlo ridere.`, 0xffd166, 1, 2500);
       return;
@@ -242,12 +288,11 @@ export class GameScene extends Phaser.Scene {
     const path = this.grid.path(this.player.pos, goal);
     if (!path) return;
     this.playerPending = false;
-    this.player.walk(path, 160, () => this.tryPickup(this.player));
+    this.player.walk(path, 150, () => this.tryPickup(this.player));
     this.tapMarker(goal);
   }
 
   tileAt(x: number, y: number): Pt | null {
-    // stesso calcolo di iso.fromScreen
     const s0 = toScreen(0, 0);
     const dx = (x - s0.x) / 32;
     const dy = (y - s0.y) / 16;
@@ -270,7 +315,7 @@ export class GameScene extends Phaser.Scene {
   /** Il bersaglio: quello toccato, altrimenti il più vicino. */
   currentTarget(): Contestant | null {
     const s = this.selected;
-    if (s && s.alive && !s.hidden) return s;
+    if (s && s.alive && !s.hidden && !s.isGuest) return s;
     const others = this.alive().filter((c) => !c.isPlayer);
     if (!others.length) return null;
     return others.sort((a, b) => dist(a.pos, this.player.pos) - dist(b.pos, this.player.pos))[0];
@@ -304,19 +349,14 @@ export class GameScene extends Phaser.Scene {
     const involvesMe = actor.isPlayer || target.isPlayer;
     if (involvesMe) {
       actor.say(gag.text, dur);
-      this.feed(
-        actor.isPlayer ? `Tu → ${target.short}` : `${actor.short} → te`,
-        gag.text.replace(/\*/g, ''),
-        actor.isPlayer ? 0x00e5ff : STYLE_COLOR[gag.style],
-        3,
-        dur,
-      );
-    } else {
-      // gli altri si vedono ma non coprono lo schermo
+      if (actor.isPlayer) {
+        this.feed(`Tu → ${target.short}`, gag.text.replace(/\*/g, ''), 0x00e5ff, 3, dur);
+        audio.speak(gag.text, this.pitchOf(actor), 1.1);
+      }
+    } else if (this.nearPlayer(actor, 6)) {
       this.popIcon(actor, '💬');
     }
     if (!actor.isPlayer) this.aiGags++;
-    // se la battuta è per te, il pannello te la racconta subito; agli altri arriva a metà
     const hitAt = target.isPlayer ? 250 : Math.min(dur * 0.55, 2000);
     this.time.delayedCall(hitAt, () => {
       if (this.over || !actor.alive) return;
@@ -343,7 +383,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   hit(c: Contestant, gag: Gag, actor: Contestant, mult: number, bystander: boolean) {
-    if (!c.alive || c.hidden || c.laughing) return;
+    if (!c.alive || c.hidden || c.laughing || c.isGuest) return;
     const aff = this.affinity(c, gag.style);
     const power = gag.power * aff * (gag.fresh ?? 1) * c.temper.gain * actor.temper.power * mult * rand(0.85, 1.15);
 
@@ -358,7 +398,11 @@ export class GameScene extends Phaser.Scene {
         return;
       }
       const name = actor.alive ? actor.short : 'La regia';
+      audio.alert();
+      audio.speak(gag.text, actor.def ? this.pitchOf(actor) : 1);
       resist.start(name, gag.text, c.meter / 100, (r) => {
+        if (r.factor < 0.5) audio.ding();
+        else if (r.factor >= 1) audio.boing();
         this.applyLaugh(c, power * r.factor, gag, actor);
       });
       return;
@@ -368,11 +412,11 @@ export class GameScene extends Phaser.Scene {
       if (aff > 1) {
         c.weakKnown = true;
         this.floatText(c, '😂 punto debole!', '#ffd166', -18);
-        if (actor.isPlayer) this.feed('Scoperto!', `${c.short} non resiste a: ${J_STYLE(gag.style)}. Insisti con quello!`, 0x80ed99, 3, 3500);
+        if (actor.isPlayer) this.feed('Scoperto!', `${c.short} non resiste a: ${styleWord(gag.style)}. Insisti con quello!`, 0x80ed99, 3, 3500);
       } else if (aff < 1) {
         c.strongKnown = true;
         this.floatText(c, '😐 non mi tocca', '#c0c6d0', -18);
-        if (actor.isPlayer) this.feed('Niente da fare', `${c.short} è immune a: ${J_STYLE(gag.style)}. Prova altro.`, 0x8d99ae, 3, 3500);
+        if (actor.isPlayer) this.feed('Niente da fare', `${c.short} è immune a: ${styleWord(gag.style)}. Prova altro.`, 0x8d99ae, 3, 3500);
       } else if ((gag.fresh ?? 1) < 0.5) {
         this.floatText(c, '🥱 già sentita', '#c0c6d0', -18);
       }
@@ -382,7 +426,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   applyLaugh(c: Contestant, amt: number, gag?: Gag, actor?: Contestant) {
-    if (!c.alive || c.laughing || c.hidden) return;
+    if (!c.alive || c.laughing || c.hidden || c.isGuest) return;
     c.meter += amt;
     if (amt >= 1 && (c.isPlayer || this.nearPlayer(c, 5))) this.floatText(c, `+${Math.round(amt)}`, '#ff8fa3');
     c.refresh();
@@ -391,36 +435,107 @@ export class GameScene extends Phaser.Scene {
 
   laughOut(c: Contestant, actor?: Contestant, gag?: Gag) {
     c.laughing = true;
+    c.busy = true;
     c.stop();
     c.meter = 100;
     c.setMood('laugh');
     c.tellIcon.setText('');
-    c.say(pick(J.LAUGHS), 1600, 0xffe066);
+    c.say(pick(J.LAUGHS), 1800, 0xffe066);
+    audio.laugh(this.pitchOf(c));
     this.tweens.add({ targets: c.sprite, angle: { from: -8, to: 8 }, yoyo: true, repeat: 6, duration: 90, onComplete: () => c.sprite.setAngle(0) });
-    if (c.isPlayer || this.nearPlayer(c, 4)) this.cameras.main.shake(180, 0.003);
     c.warnings++;
     c.drawBar();
-    if (actor && actor !== c && actor.def) {
-      actor.laughsCaused++;
-      if (gag) this.gen.addTormentone(actor.def.id, gag);
+    const by = actor && actor !== c && actor.def && actor.def.id !== 'regia' ? actor : undefined;
+    if (by) {
+      by.laughsCaused++;
+      if (gag) this.gen.addTormentone(by.def.id, gag);
     }
-    const elim = c.warnings >= 2;
-    const by = actor && actor !== c && actor.alive ? ` (colpa di ${actor.isPlayer ? 'te' : actor.short})` : '';
-    if (c.isPlayer) {
-      this.banner(elim ? 'HAI RISO DI NUOVO.\nSEI FUORI!' : 'HAI RISO!\nAmmonizione 🟨', '#ef476f');
-      this.ticker(elim ? `💥 Hai riso di nuovo${by}. Eliminato!` : `🟨 Hai riso${by}! Ancora una e sei fuori.`);
-    } else {
-      this.ticker(elim ? `💥 ${c.short} ride di nuovo${by}: ELIMINATO!` : `🟨 ${c.short} ha riso${by}. Ammonizione.`);
-      if (actor?.isPlayer) this.banner(elim ? `Hai eliminato ${c.short}! 🎉` : `${c.short} ha ceduto! 😂`, '#80ed99');
-    }
+    if (by?.isPlayer) audio.applause(1.2);
+    // la risata è contagiosa
     this.time.delayedCall(500, () => {
       for (const o of this.alive()) {
         if (o === c || dist(o.pos, c.pos) > 1.5) continue;
         this.applyLaugh(o, 5 * o.temper.gain, undefined, c);
       }
     });
-    this.time.delayedCall(1700, () => {
-      if (this.over) return;
+    // entrano i conduttori
+    this.hostQueue.push({ c, elim: c.warnings >= 2, by });
+    this.time.delayedCall(900, () => this.runHost());
+  }
+
+  // ------------------------------------------------------------ conduttori
+
+  /** Il gioco si ferma, la telecamera va su chi ha riso, entra il conduttore. */
+  runHost() {
+    if (this.hostBusy || this.over) return;
+    const call = this.hostQueue.shift();
+    if (!call) return;
+    this.hostBusy = true;
+    this.frozen = true;
+    const { c, elim, by } = call;
+    const cam = this.cameras.main;
+    const where = this.where(c);
+    const who = c.isPlayer ? 'TU' : c.short;
+
+    // telecamera e riflettore
+    cam.stopFollow();
+    cam.pan(c.container.x, c.container.y - 20, 550, 'Sine.easeInOut');
+    const spot = this.add.graphics().setDepth(14000);
+    spot.lineStyle(3000, 0x000000, 0.6);
+    spot.strokeCircle(c.container.x, c.container.y - 30, 1500 + 70);
+    spot.setAlpha(0);
+    this.tweens.add({ targets: spot, alpha: 1, duration: 300 });
+    const rec = this.add
+      .text(c.container.x, c.container.y - 150, '📺 REPLAY', { fontFamily: FONT, fontSize: '14px', color: '#ef476f', fontStyle: 'bold', stroke: '#000', strokeThickness: 4 })
+      .setOrigin(0.5)
+      .setDepth(14001)
+      .setResolution(3);
+
+    audio.fanfare();
+    this.banner(elim ? `❌ ${who} ELIMINATO\n📍 ${where}` : `🟨 AMMONIZIONE: ${who}\n📍 ${where}`, elim ? '#ef476f' : '#ffd166');
+    this.ticker(
+      elim
+        ? `💥 ${c.isPlayer ? 'Sei stato eliminato' : `${c.short} eliminato`} in ${where}${by ? ` (colpa di ${by.isPlayer ? 'te' : by.short})` : ''}`
+        : `🟨 ${c.isPlayer ? 'Hai riso' : `${c.short} ha riso`} in ${where}${by ? ` (colpa di ${by.isPlayer ? 'te' : by.short})` : ''}`,
+    );
+
+    // il conduttore appare accanto
+    const h = HOSTS[this.hostN++ % HOSTS.length];
+    const hdef = generateCharacter(new Set());
+    hdef.id = `host-${this.hostN}`;
+    hdef.name = h.name;
+    hdef.look = { ...h.look };
+    const hp = this.freeNear(c.pos, c, 2) ?? c.pos;
+    const host = new Contestant(this, hdef, false, hp.tx, hp.ty);
+    host.customShort = h.name;
+    host.isGuest = true;
+    host.label.setText(`🎤 ${h.name}`).setColor('#ffd166');
+    host.sprite.disableInteractive();
+    host.container.setScale(0.2).setAlpha(0);
+    host.face(c);
+    this.tweens.add({ targets: host.container, scale: 1, alpha: 1, duration: 300, ease: 'Back.Out' });
+
+    const name = c.isPlayer ? 'tu' : c.short;
+    const blame = by ? (by.isPlayer ? ' Ed è merito tuo!' : ` Merito di ${by.short}.`) : '';
+    const line = c.isPlayer
+      ? elim
+        ? `Fermi tutti! Hai riso di nuovo, qui in ${where}. Mi dispiace: sei fuori!`
+        : `Fermi tutti! Ti abbiamo visto ridere in ${where}. Prima ammonizione!`
+      : elim
+        ? pick([`${c.short}, è la seconda risata. Mi dispiace: sei fuori!`, `Seconda ammonizione per ${c.short}. Accompagnatelo all'uscita!`]) + blame
+        : pick([`Fermi tutti! ${c.short} ha riso, in ${where}. Prima ammonizione!`, `L'abbiamo visto tutti: ${name} ha ceduto. Cartellino giallo!`]) + blame;
+    this.time.delayedCall(450, () => {
+      host.say(line, 3200, 0xfff3c4);
+      this.feed(`🎤 ${h.name}`, line, 0xffd166, 4, 3500);
+      audio.speak(line, this.pitchOf(host), 1.08);
+      if (elim) audio.wahwah();
+      else audio.buzzer();
+    });
+
+    this.time.delayedCall(3600, () => {
+      this.tweens.add({ targets: [spot, rec], alpha: 0, duration: 250, onComplete: () => (spot.destroy(), rec.destroy()) });
+      this.tweens.add({ targets: host.container, scale: 0.2, alpha: 0, duration: 250, onComplete: () => host.destroy() });
+      c.clearBubble();
       c.laughing = false;
       c.setMood('flat');
       if (elim) this.eliminate(c);
@@ -429,6 +544,16 @@ export class GameScene extends Phaser.Scene {
         c.busy = false;
         c.refresh();
       }
+      // torna sul giocatore
+      const back = this.player.container;
+      cam.pan(back.x, back.y - 40, 450, 'Sine.easeInOut', false, (_c, p) => {
+        if (p >= 1) cam.startFollow(this.player.container, true, 0.12, 0.12, 0, 40);
+      });
+      this.time.delayedCall(500, () => {
+        this.frozen = false;
+        this.hostBusy = false;
+        if (this.hostQueue.length) this.runHost();
+      });
     });
   }
 
@@ -444,12 +569,50 @@ export class GameScene extends Phaser.Scene {
     }
     c.label.setColor('#888888');
     const path = this.grid.path(c.pos, DOOR) ?? [];
-    c.walk(path, 200, () => {
-      this.tweens.add({ targets: c.container, alpha: 0, duration: 400, onComplete: () => c.destroy() });
+    c.walk(path, 130, () => {
+      this.tweens.add({
+        targets: c.container,
+        alpha: 0,
+        duration: 400,
+        onComplete: () => {
+          if (c.isPlayer) c.container.setVisible(false);
+          else c.destroy();
+        },
+      });
     });
     const left = this.alive(true);
-    if (c.isPlayer) this.time.delayedCall(2200, () => this.endGame());
-    else if (left.length <= 1) this.time.delayedCall(1800, () => this.endGame());
+    if (c.isPlayer) {
+      this.playerOut = true;
+      if (left.length <= 1) this.time.delayedCall(1800, () => this.endGame());
+      else this.uiEvents.push({ type: 'out', canReenter: !this.reentryUsed });
+    } else if (left.length <= 1) this.time.delayedCall(1800, () => this.endGame());
+  }
+
+  /** Da eliminato chiedi alla regia di rientrare: per un minuto puoi solo far ridere. */
+  requestReentry() {
+    if (this.reentryUsed || this.over || !this.playerOut) return;
+    this.reentryUsed = true;
+    const me = this.player;
+    me.isGuest = true;
+    me.alive = true;
+    me.busy = false;
+    me.laughing = false;
+    me.meter = 0;
+    me.container.setVisible(true).setAlpha(0);
+    me.setTile(DOOR.tx, DOOR.ty);
+    me.label.setText('TU · ospite').setColor('#ffd166');
+    me.sprite.setTint(0xfff1a8);
+    this.tweens.add({ targets: me.container, alpha: 1, duration: 400 });
+    this.guestLeft = GUEST_TIME;
+    this.playerCd = 0;
+    this.cameras.main.startFollow(me.container, true, 0.12, 0.12, 0, 40);
+    audio.fanfare();
+    audio.applause(1);
+    this.banner('LA REGIA HA DETTO SÌ!\nRientri come ospite', '#ffd166');
+    const line = `Rientri come ospite per ${GUEST_TIME} secondi. Non puoi ridere né essere colpito: fai ridere più gente che puoi!`;
+    this.feed('🎤 Regia', line, 0xffd166, 4, 6000);
+    audio.speak('La regia ha detto sì! Rientri come ospite. Fai ridere più gente che puoi!', 1, 1.1);
+    this.ticker(`🚪 ${me.def.name} rientra come ospite!`);
   }
 
   // ------------------------------------------------------------ AI
@@ -463,7 +626,6 @@ export class GameScene extends Phaser.Scene {
         c.cooldown = rand(1, 2.5);
         return;
       }
-      // meno concorrenti restano, più la stanza si scalda
       c.cooldown = (rand(10, 17) / c.temper.rate) * Math.sqrt(this.alive(true).length / 12);
       this.aiAttack(c);
       return;
@@ -471,7 +633,7 @@ export class GameScene extends Phaser.Scene {
     if (c.wander <= 0) {
       c.wander = rand(3, 7);
       const special = this.props.find((p) => p.def.special);
-      if (!c.holding && special && chance(0.6)) {
+      if (!c.holding && special && chance(0.5)) {
         this.aiGoTo(c, special);
         return;
       }
@@ -479,6 +641,15 @@ export class GameScene extends Phaser.Scene {
         const near = this.props.slice().sort((a, b) => dist(a, c.pos) - dist(b, c.pos))[0];
         if (dist(near, c.pos) < 6) {
           this.aiGoTo(c, near);
+          return;
+        }
+      }
+      // ogni tanto cambia stanza
+      if (chance(0.15)) {
+        const opts = this.allFree(c).filter((p) => manhattan(p, c.pos) > 6);
+        if (opts.length) {
+          const path = this.grid.path(c.pos, pick(opts));
+          if (path) c.walk(path, 230);
           return;
         }
       }
@@ -495,11 +666,12 @@ export class GameScene extends Phaser.Scene {
   aiGoTo(c: Contestant, p: Pt) {
     if (!this.isFree(p.tx, p.ty, c)) return;
     const path = this.grid.path(c.pos, p);
-    if (path) c.walk(path, 240, () => this.tryPickup(c));
+    if (path) c.walk(path, 220, () => this.tryPickup(c));
   }
 
   canTargetPlayer() {
-    return this.elapsed > GRACE && !this.ui?.resist?.active && !this.player.laughing;
+    const me = this.player;
+    return this.elapsed > GRACE && !this.ui?.resist?.active && !me.laughing && me.alive && !me.isGuest && !this.frozen;
   }
 
   aiAttack(c: Contestant) {
@@ -507,7 +679,7 @@ export class GameScene extends Phaser.Scene {
     if (!others.length) return;
     let target: Contestant | undefined;
     const g = c.grudge;
-    if (g && g.alive && !g.hidden && (!g.isPlayer || this.canTargetPlayer())) {
+    if (g && g.alive && !g.hidden && !g.isGuest && (!g.isPlayer || this.canTargetPlayer())) {
       target = g;
       c.grudge = null;
     } else {
@@ -517,7 +689,7 @@ export class GameScene extends Phaser.Scene {
         let w = 1 + o.meter / 40;
         if (o.def.weakTo === c.def.style) w += 1.2;
         if (o.isPlayer) w *= 1.2;
-        return w / (1 + dist(o.pos, c.pos) * 0.15);
+        return w / (1 + dist(o.pos, c.pos) * 0.3);
       });
     }
     if (!target) return;
@@ -525,7 +697,7 @@ export class GameScene extends Phaser.Scene {
     c.busy = true;
     this.approach(c, t, () => {
       if (this.over || !c.alive || c.laughing) return;
-      if (!t.alive || t.hidden || (t.isPlayer && !this.canTargetPlayer())) {
+      if (!t.alive || t.hidden || t.isGuest || this.frozen || (t.isPlayer && !this.canTargetPlayer())) {
         c.busy = false;
         c.cooldown = 1.5;
         return;
@@ -557,12 +729,13 @@ export class GameScene extends Phaser.Scene {
 
   playerReady() {
     const me = this.player;
-    return me.alive && !me.laughing && !me.busy && this.playerCd <= 0 && !this.playerPending && !this.over;
+    return me.alive && !me.laughing && !me.busy && this.playerCd <= 0 && !this.playerPending && !this.over && !this.frozen;
   }
 
   /** Premi un pulsante: se il bersaglio è lontano ci vai da solo, poi parte la gag. */
   playerAct(id: ActionId) {
     if (!this.playerReady()) return;
+    audio.click();
     if (id === 'extra' && !this.player.holding && !this.gen.hasTormentone(this.player.def.id)) {
       this.feed('Oggetti', 'Non hai oggetti: cammina sopra a uno di quelli per terra (🍌 🎺 🐔...) per raccoglierlo.', 0xffd166, 2, 3500);
       return;
@@ -572,12 +745,12 @@ export class GameScene extends Phaser.Scene {
     this.select(t);
     const go = () => {
       this.playerPending = false;
-      if (!this.player.alive || this.player.laughing || !t.alive || t.hidden) return;
+      if (!this.player.alive || this.player.laughing || !t.alive || t.hidden || this.frozen) return;
       this.doPlayerAct(id, t);
     };
     if (manhattan(this.player.pos, t.pos) > REACH) {
       this.playerPending = true;
-      this.approach(this.player, t, go, 150);
+      this.approach(this.player, t, go, 140);
     } else go();
   }
 
@@ -600,6 +773,8 @@ export class GameScene extends Phaser.Scene {
     } else gag = this.gen.tryTormentone(me.who, t.who);
     if (!gag) return;
     me.stop();
+    // da ospite le tue gag valgono un po' di più: sei la sorpresa della puntata
+    if (me.isGuest) gag.power *= 1.25;
     this.performGag(me, t, gag);
     this.playerCd = 1.5;
   }
@@ -610,13 +785,12 @@ export class GameScene extends Phaser.Scene {
     const free = this.alive().filter((c) => !c.isPlayer && !c.busy && !c.moving && !c.laughing);
     if (free.length < 2) return;
     const sc = this.leastUsedScene();
-    // preferisci una scena vicino al giocatore, così la vede
-    const A = weightedPick(free, (c) => (c.def.style === sc.style ? 3 : 1) * (this.nearPlayer(c, 5) ? 3 : 1))!;
+    const A = weightedPick(free, (c) => (c.def.style === sc.style ? 3 : 1) * (this.nearPlayer(c, 6) ? 3 : 1))!;
     const B = free.filter((c) => c !== A).sort((a, b) => dist(a.pos, A.pos) - dist(b.pos, A.pos))[0];
     A.busy = true;
     B.busy = true;
     this.sceneUse.set(sc.title, (this.sceneUse.get(sc.title) ?? 0) + 1);
-    this.ticker(`🎭 Scena "${sc.title}": ${A.short} e ${B.short}`);
+    this.ticker(`🎭 Scena "${sc.title}" in ${this.where(A)}: ${A.short} e ${B.short}`);
     const abort = () => {
       if (!A.laughing) A.busy = false;
       if (!B.laughing) B.busy = false;
@@ -627,13 +801,20 @@ export class GameScene extends Phaser.Scene {
       let i = 0;
       const next = () => {
         if (this.over) return;
+        if (this.frozen) {
+          this.time.delayedCall(500, next);
+          return;
+        }
         if (!A.alive || !B.alive || A.laughing || B.laughing) return abort();
         const line = sc.lines[i];
         const who = line.who === 'A' ? A : B;
         const text = line.text.replace(/\{A\}/g, A.short).replace(/\{B\}/g, B.short);
         const dur = clamp(1400 + text.length * 38, 2000, 4600);
-        who.say(text, dur);
-        if (this.nearPlayer(A, 6)) this.feed(`🎭 ${who.short}`, text.replace(/\*/g, ''), STYLE_COLOR[sc.style], 2, dur);
+        const near = this.nearPlayer(A, 5);
+        if (near) {
+          who.say(text, dur);
+          this.feed(`🎭 ${who.short}`, text.replace(/\*/g, ''), STYLE_COLOR[sc.style], 2, dur);
+        } else this.popIcon(who, '🎭');
         i++;
         if (i < sc.lines.length) {
           this.time.delayedCall(dur * 0.85 + 150, next);
@@ -673,35 +854,56 @@ export class GameScene extends Phaser.Scene {
   }
 
   evGuest() {
+    // a volte rientra un eliminato, altrimenti un ospite a sorpresa
+    const outs = this.eliminated.filter((c) => !c.isPlayer);
+    const returning = outs.length && chance(0.5) ? pick(outs) : null;
     const g = pick(J.GUESTS);
-    this.banner('🎬 Ospite a sorpresa!', '#ffd166');
-    this.ticker(`🚪 Entra ${g.name}!`);
     const def = generateCharacter(new Set());
     def.id = `guest-${this.guestN++}`;
-    def.name = g.name;
     def.temper = 'esagerato';
+    let gname = g.name;
+    let gline = g.line;
+    let gstyle = g.style;
+    if (returning) {
+      def.name = returning.def.name;
+      def.look = { ...returning.def.look };
+      def.style = returning.def.style;
+      gname = returning.short;
+      const b = this.gen.battuta(returning.def.style, { id: def.id, short: gname }, null);
+      gline = `Sono tornato! ${b.text}`;
+      gstyle = returning.def.style;
+      this.banner(`🎬 Rientra ${gname}!`, '#ffd166');
+      this.ticker(`🚪 ${gname}, già eliminato, rientra come ospite!`);
+    } else {
+      def.name = g.name;
+      this.banner('🎬 Ospite a sorpresa!', '#ffd166');
+      this.ticker(`🚪 Entra ${g.name}!`);
+    }
+    audio.fanfare();
     const guest = new Contestant(this, def, false, DOOR.tx, DOOR.ty);
-    guest.label.setText(`⭐ ${g.name}`).setColor('#ffd166');
-    guest.customShort = g.name;
+    guest.isGuest = true;
+    guest.sprite.disableInteractive();
+    guest.label.setText(`⭐ ${gname}`).setColor('#ffd166');
+    guest.customShort = gname;
     guest.container.setAlpha(0);
     this.tweens.add({ targets: guest.container, alpha: 1, duration: 300 });
-    // l'ospite va verso di te
-    const spot = this.freeNear(this.player.pos, guest, 3) ?? { tx: 6, ty: 5 };
+    // l'ospite viene da te
+    const spot = this.freeNear(this.player.pos, guest, 3) ?? { tx: 5, ty: 5 };
     const path = this.grid.path(guest.pos, spot) ?? [];
-    guest.walk(path, 180, () => {
-      const dur = clamp(1500 + g.line.length * 40, 2800, 6000);
-      guest.say(g.line, dur, 0xfff3c4);
-      this.feed(`⭐ ${g.name}`, g.line.replace(/\*/g, ''), 0xffd166, 3, dur);
+    guest.walk(path, 120, () => {
+      const dur = clamp(1500 + gline.length * 40, 2800, 6000);
+      guest.say(gline, dur, 0xfff3c4);
+      this.feed(`⭐ ${gname}`, gline.replace(/\*/g, ''), 0xffd166, 3, dur);
       this.time.delayedCall(Math.min(2000, dur * 0.55), () => {
         if (this.over) return;
-        const gag = this.gen.custom(g.line, `guest:${g.name}`, g.style, 'evento', guest.who, null);
+        const gag = this.gen.custom(gline, `guest:${gname}`, gstyle, 'evento', guest.who, null);
         gag.fresh = this.gen.freshness(gag);
         this.gen.record(gag);
         for (const o of this.alive()) if (dist(o.pos, guest.pos) <= 4.5) this.hit(o, gag, guest, 1, false);
       });
       this.time.delayedCall(dur + 300, () => {
         const back = this.grid.path(guest.pos, DOOR) ?? [];
-        guest.walk(back, 200, () => {
+        guest.walk(back, 120, () => {
           this.tweens.add({ targets: guest.container, alpha: 0, duration: 300, onComplete: () => guest.destroy() });
         });
       });
@@ -710,11 +912,13 @@ export class GameScene extends Phaser.Scene {
 
   evBlackout() {
     this.banner('🎬 Blackout!', '#56cfe1');
+    audio.whoosh();
     this.feed('Regia', 'Si spengono le luci... nel buio succede di tutto.', 0x56cfe1, 2, 3500);
     this.tweens.add({ targets: this.dark, alpha: 0.88, duration: 250 });
     const noises = shuffle(J.BLACKOUT_NOISES).slice(0, 3);
     noises.forEach((n, i) => {
       this.time.delayedCall(500 + i * 900, () => {
+        audio.pop();
         const cx = this.player.container.x + rand(-140, 140);
         const cy = this.player.container.y + rand(-160, 40);
         const t = this.add
@@ -752,8 +956,10 @@ export class GameScene extends Phaser.Scene {
 
   evBox() {
     this.banner('🎬 Scatola misteriosa!', '#ff70a6');
-    this.feed('Regia', 'È comparsa una 🎁 scatola misteriosa! Chi la prende ha una gag fortissima. Vai a prenderla!', 0xff70a6, 2, 4500);
-    const spot = this.isFree(6, 5) ? { tx: 6, ty: 5 } : pick(this.allFree());
+    audio.fanfare();
+    const free = this.allFree().filter((p) => manhattan(p, this.player.pos) >= 3 && manhattan(p, this.player.pos) <= 7);
+    const spot = free.length ? pick(free) : pick(this.allFree());
+    this.feed('Regia', `È comparsa una 🎁 scatola misteriosa in ${areaOf(spot.tx).name}! Chi la prende ha una gag fortissima.`, 0xff70a6, 2, 4500);
     this.spawnProp(J.MYSTERY_BOX, spot);
   }
 
@@ -764,9 +970,10 @@ export class GameScene extends Phaser.Scene {
     const cost = pick(J.COSTUMES);
     c.busy = true;
     this.banner('🎬 Travestimento!', '#b388eb');
+    audio.whoosh();
     this.ticker(`🚪 ${c.short} esce dalla stanza... cosa starà tramando?`);
     const path = this.grid.path(c.pos, DOOR) ?? [];
-    c.walk(path, 200, () => {
+    c.walk(path, 130, () => {
       c.hidden = true;
       this.tweens.add({ targets: c.container, alpha: 0, duration: 250 });
       this.time.delayedCall(3500, () => {
@@ -776,7 +983,7 @@ export class GameScene extends Phaser.Scene {
         this.tweens.add({ targets: c.container, alpha: 1, duration: 250 });
         const goal = this.freeNear(this.player.pos, c, 3);
         const p2 = goal ? (this.grid.path(c.pos, goal) ?? []) : [];
-        c.walk(p2, 190, () => {
+        c.walk(p2, 130, () => {
           const text = `*${c.short} rientra vestito da ${cost.what}*: ${cost.line}`;
           const dur = clamp(1500 + text.length * 38, 2800, 6000);
           c.say(text, dur);
@@ -829,29 +1036,40 @@ export class GameScene extends Phaser.Scene {
     this.elapsed += dt;
     this.gen.now = this.elapsed;
     this.playerCd = Math.max(0, this.playerCd - dt);
+    audio.tension = this.player.isGuest ? 0.3 : clamp(this.player.meter / 100, 0, 1);
 
     for (const c of this.alive(true)) {
       if (!c.laughing) c.meter = Math.max(0, c.meter - 1.1 * c.temper.decay * dt);
       c.sprite.x = c.meter > 72 && !c.laughing ? rand(-1.2, 1.2) : 0;
-      if (!c.isPlayer) this.aiTick(c, dt);
+      if (!c.isPlayer && !this.frozen) this.aiTick(c, dt);
     }
     this.uiTick -= dt;
     if (this.uiTick <= 0) {
       this.uiTick = 0.2;
       for (const c of this.alive(true)) c.refresh();
-      // evidenzia sempre il bersaglio attuale
       const t = this.currentTarget();
-      for (const c of this.alive()) if (!c.isPlayer) c.ring.setVisible(c === t);
+      for (const c of this.alive()) if (!c.isPlayer) c.ring.setVisible(c === t && this.player.alive);
     }
 
+    if (this.player.isGuest && this.player.alive && !this.frozen) {
+      this.guestLeft -= dt;
+      if (this.guestLeft <= 0) {
+        this.player.alive = false;
+        this.banner('Tempo scaduto!\nGrazie ospite 👋', '#ffd166');
+        audio.applause(1.5);
+        this.time.delayedCall(1800, () => this.endGame());
+      }
+    }
+
+    if (this.frozen) return;
     this.nextScene -= dt;
     if (this.nextScene <= 0) {
-      this.nextScene = rand(26, 38);
+      this.nextScene = rand(24, 34);
       this.runScene();
     }
     this.nextRegia -= dt;
     if (this.nextRegia <= 0) {
-      this.nextRegia = rand(42, 56);
+      this.nextRegia = rand(40, 52);
       this.regia();
     }
   }
@@ -859,6 +1077,7 @@ export class GameScene extends Phaser.Scene {
   endGame() {
     if (this.over) return;
     this.over = true;
+    audio.stopSpeech();
     const alive = this.alive(true);
     const order = [...alive.sort((a, b) => a.meter - b.meter), ...this.eliminated.slice().reverse()];
     const rows: RankRow[] = order.map((c) => ({
@@ -868,20 +1087,20 @@ export class GameScene extends Phaser.Scene {
       laughs: c.laughsCaused,
       warnings: c.warnings,
     }));
-    const playerWon = this.player.alive && alive.length === 1;
+    const playerWon = this.player.alive && !this.player.isGuest && alive.length === 1 && alive[0] === this.player;
     const pos = order.indexOf(this.player) + 1;
+    if (playerWon) {
+      audio.fanfare();
+      audio.applause(2.5);
+    }
     this.time.delayedCall(300, () => {
       this.scene.stop('ui');
-      this.scene.start('end', { rows, playerWon, pos, time: this.elapsed, survivors: alive.length });
+      this.scene.start('end', { rows, playerWon, pos, time: this.elapsed, survivors: alive.length, guest: this.reentryUsed });
     });
   }
 }
 
-function J_STYLE(s: Style) {
-  return STYLE_LABEL_LOWER[s];
-}
-
-const STYLE_LABEL_LOWER: Record<Style, string> = {
+const STYLE_WORD: Record<Style, string> = {
   demenziale: 'demenziale',
   cinico: 'cinismo',
   fisico: 'comicità fisica',
@@ -891,3 +1110,6 @@ const STYLE_LABEL_LOWER: Record<Style, string> = {
   romanesco: 'romanesco',
   musicale: 'musica',
 };
+function styleWord(s: Style) {
+  return STYLE_WORD[s];
+}

@@ -15,6 +15,7 @@ const game = new Phaser.Game({
   dom: { createContainer: true },
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   input: { activePointers: 2 },
+  fps: { smoothStep: false },
   scene: [MenuScene, GameScene, UIScene, EndScene],
 });
 

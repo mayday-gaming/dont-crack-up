@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { audio } from '../audio/audio';
 import { FONT, FONT_BOLD, H, hiDpi, W } from '../layout';
 
 export class MenuScene extends Phaser.Scene {
@@ -65,6 +66,8 @@ export class MenuScene extends Phaser.Scene {
     this.tweens.add({ targets: btn, scale: 1.03, yoyo: true, repeat: -1, duration: 650 });
 
     const start = () => {
+      audio.unlock();
+      audio.click();
       const el = input.getChildByID('fs-name') as HTMLInputElement | null;
       el?.blur();
       const name = (el?.value || '').trim() || 'Novellino';

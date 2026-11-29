@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { audio } from '../audio/audio';
+import { areaOf } from '../systems/iso';
 import { SPECIES_LABEL, STYLE_COLOR, STYLE_LABEL } from '../data/characters';
 import { FONT, FONT_BOLD, H, hiDpi, PANEL_Y, TOP, W } from '../layout';
 import type { ActionId } from '../ui/events';
@@ -33,6 +35,8 @@ export class UIScene extends Phaser.Scene {
   private feedPrio = 0;
   private feedUntil = 0;
   private tut?: Phaser.GameObjects.Container;
+  private outPanel?: Phaser.GameObjects.Container;
+  private soundT!: Phaser.GameObjects.Text;
 
   constructor() {
     super('ui');
@@ -53,9 +57,22 @@ export class UIScene extends Phaser.Scene {
     this.bar = this.add.graphics();
     this.countT = this.txt(W - 14, 8, '', 16, '#ffffff', true).setOrigin(1, 0);
     this.timeT = this.txt(W - 14, 34, '', 14, '#aaaaaa').setOrigin(1, 0);
-    const help = this.add.circle(W - 190, 32, 19, 0x3a2e4d).setStrokeStyle(2, 0xffd166).setInteractive({ useHandCursor: true });
-    this.txt(W - 190, 32, '?', 20, '#ffd166', true).setOrigin(0.5);
+    const help = this.add.circle(W - 204, 32, 19, 0x3a2e4d).setStrokeStyle(2, 0xffd166).setInteractive({ useHandCursor: true });
+    this.txt(W - 204, 32, '?', 20, '#ffd166', true).setOrigin(0.5);
     help.on('pointerdown', () => this.showTutorial());
+    const snd = this.add.circle(W - 158, 32, 19, 0x3a2e4d).setStrokeStyle(2, 0x56cfe1).setInteractive({ useHandCursor: true });
+    this.soundT = this.txt(W - 158, 32, '', 18, '#ffffff').setOrigin(0.5);
+    const sndLabel = () => this.soundT.setText(['🔊', '🎵', '🔇'][audio.mode]);
+    sndLabel();
+    snd.on('pointerdown', () => {
+      audio.unlock();
+      const m = audio.cycleMode();
+      sndLabel();
+      audio.click();
+      this.gs.feed('Audio', ['Audio completo: musica, effetti e voce.', 'Musica ed effetti, senza voce.', 'Audio spento.'][m], 0x56cfe1, 1, 2000);
+    });
+    // qualsiasi tocco sblocca l'audio (richiesto dai browser)
+    this.input.on('pointerdown', () => audio.unlock());
 
     // --- pannello in basso
     this.add.rectangle(0, PANEL_Y, W, H - PANEL_Y, 0x1a1325).setOrigin(0);
@@ -123,19 +140,20 @@ export class UIScene extends Phaser.Scene {
     const bg = this.add.rectangle(0, 0, W, H, 0x0c0912, 0.96).setOrigin(0).setInteractive();
     const title = this.txt(W / 2, 70, 'Come si gioca', 34, '#ffd166', true).setOrigin(0.5);
     const steps = [
-      ['👆', 'Tocca il pavimento per muoverti nella stanza.'],
+      ['👆', 'Tocca il pavimento per muoverti. Ci sono tre stanze: Salotto, Cucina e Sala giochi.'],
       ['🎯', 'Premi un pulsante in basso: vai dal concorrente più vicino (o da quello che hai toccato) e provi a farlo ridere.'],
-      ['😐', 'Quando qualcuno prova con te compare TRATTIENI: tocca quando la lancetta è sul verde.'],
-      ['🟨', 'Se ridi prendi un\'ammonizione. Alla seconda sei fuori. Vince l\'ultimo che resta serio.'],
-      ['🔎', 'Ognuno ha un punto debole: trovalo e riderà il doppio. Le battute ripetute fanno meno effetto.'],
+      ['😐', 'Quando provano con te, prima ascolti la battuta, poi tocca TRATTIENI quando la lancetta è sul verde.'],
+      ['🎤', 'Chi ride viene beccato dai conduttori: alla prima risata ammonizione, alla seconda è fuori.'],
+      ['🙋', 'Se ti eliminano puoi chiedere di rientrare come ospite per un minuto e far ridere gli altri.'],
+      ['🔊', 'Il tasto audio cambia tra: tutto, senza voce, muto.'],
     ];
     const parts: Phaser.GameObjects.GameObject[] = [bg, title];
-    let y = 140;
+    let y = 124;
     for (const [icon, text] of steps) {
       parts.push(this.txt(34, y, icon, 30, '#ffffff'));
       const t = this.txt(88, y + 2, text, 19, '#ffffff').setWordWrapWidth(W - 110).setLineSpacing(3);
       parts.push(t);
-      y += Math.max(60, t.height + 26);
+      y += Math.max(56, t.height + 22);
     }
     const btn = this.add.rectangle(W / 2, H - 110, W - 80, 84, 0xef476f).setStrokeStyle(3, 0xffffff).setInteractive({ useHandCursor: true });
     const bt = this.txt(W / 2, H - 110, 'Ho capito, si gioca!', 26, '#ffffff', true).setOrigin(0.5);
@@ -149,6 +167,7 @@ export class UIScene extends Phaser.Scene {
       }
       this.tut?.destroy();
       this.tut = undefined;
+      audio.unlock();
       this.gs.scene.resume();
     });
   }
@@ -168,6 +187,7 @@ export class UIScene extends Phaser.Scene {
     for (const e of gs.uiEvents.splice(0)) {
       if (e.type === 'ticker') this.ticker.setText(e.text);
       else if (e.type === 'banner') this.showBanner(e.text, e.color);
+      else if (e.type === 'out') this.showOut(e.canReenter);
       else if (e.prio >= this.feedPrio || time > this.feedUntil) {
         this.feedPrio = e.prio;
         this.feedUntil = time + e.ms;
@@ -182,9 +202,22 @@ export class UIScene extends Phaser.Scene {
 
     // --- barra in alto
     const me = gs.player;
-    this.nameT.setText(`${me.def.name} · resta serio`);
     const g = this.bar;
     g.clear();
+    if (me.isGuest) {
+      this.nameT.setText(`🎭 OSPITE · 📍 ${areaOf(me.tx).name}`).setColor('#ffd166');
+      const left = Math.max(0, gs.guestLeft);
+      g.fillStyle(0x2a2233);
+      g.fillRoundedRect(14, 32, 230, 20, 6);
+      g.fillStyle(0xffd166);
+      g.fillRoundedRect(14, 32, Math.max(8, (230 * left) / 60), 20, 6);
+      this.countT.setText(`👥 ${gs.alive(true).length} in gara`);
+      this.timeT.setText(`⏱ ${Math.ceil(left)}s`);
+      this.updateButtons(gs, me);
+      this.updateTarget(gs, me);
+      return;
+    }
+    this.nameT.setText(`${me.def.name} · 📍 ${areaOf(me.tx).name}`).setColor('#7ff6ff');
     const v = Phaser.Math.Clamp(me.meter / 100, 0, 1);
     g.fillStyle(0x2a2233);
     g.fillRoundedRect(14, 32, 230, 20, 6);
@@ -199,6 +232,11 @@ export class UIScene extends Phaser.Scene {
     const s = Math.floor(gs.elapsed % 60);
     this.timeT.setText(`${m}:${s.toString().padStart(2, '0')}`);
 
+    this.updateTarget(gs, me);
+    this.updateButtons(gs, me);
+  }
+
+  private updateTarget(gs: GameScene, me: GameScene['player']) {
     // --- bersaglio
     const t = gs.currentTarget();
     if (!me.alive) this.target.setText('Sei fuori...');
@@ -210,6 +248,9 @@ export class UIScene extends Phaser.Scene {
       this.target.setText(`🎯 ${t.short} (${SPECIES_LABEL[t.def.look.species]}) · risata ${Math.round(t.meter)}%${tell}\nDebole a: ${weak} · Immune a: ${imm}`);
     }
 
+  }
+
+  private updateButtons(gs: GameScene, me: GameScene['player']) {
     // --- pulsanti
     const ready = gs.playerReady();
     const extra = me.holding
@@ -247,5 +288,38 @@ export class UIScene extends Phaser.Scene {
       b.bg.setStrokeStyle(2, color, on ? 1 : 0.3);
       b.cont.setAlpha(on ? 1 : 0.45);
     }
+  }
+
+  /** Sei stato eliminato: chiedi di rientrare o guarda la classifica. */
+  private showOut(canReenter: boolean) {
+    this.outPanel?.destroy();
+    const ph = H - PANEL_Y;
+    const bg = this.add.rectangle(0, 0, W, ph, 0x1a1325, 1).setOrigin(0).setStrokeStyle(3, 0xffd166).setInteractive();
+    const t1 = this.txt(W / 2, 30, 'Sei stato eliminato! 😂', 26, '#ef476f', true).setOrigin(0.5);
+    const t2 = this.txt(W / 2, 70, canReenter ? 'Puoi chiedere alla regia di rientrare come ospite\nper 60 secondi: non puoi ridere, solo far ridere.' : 'Grazie per aver giocato!', 16, '#dddddd')
+      .setOrigin(0.5)
+      .setAlign('center');
+    const parts: Phaser.GameObjects.GameObject[] = [bg, t1, t2];
+    const mk = (y: number, label: string, color: number, fn: () => void) => {
+      const b = this.add.rectangle(W / 2, y, W - 60, 78, color).setStrokeStyle(3, 0xffffff).setInteractive({ useHandCursor: true });
+      const l = this.txt(W / 2, y, label, 22, '#ffffff', true).setOrigin(0.5);
+      b.on('pointerdown', () => {
+        audio.click();
+        fn();
+      });
+      parts.push(b, l);
+    };
+    if (canReenter)
+      mk(170, '🙋 Chiedi di rientrare', 0xef476f, () => {
+        this.outPanel?.destroy();
+        this.outPanel = undefined;
+        this.gs.requestReentry();
+      });
+    mk(canReenter ? 268 : 190, '🏁 Vedi la classifica', 0x3a2e4d, () => {
+      this.outPanel?.destroy();
+      this.outPanel = undefined;
+      this.gs.endGame();
+    });
+    this.outPanel = this.add.container(0, PANEL_Y, parts).setDepth(31000);
   }
 }

@@ -89,6 +89,24 @@ export const SPECIES_LABEL: Record<Species, string> = {
   maiale: 'maialino',
 };
 
+/** Tono della risata e della voce per specie (1 = normale). */
+export const SPECIES_PITCH: Record<Species, number> = {
+  gatto: 1.3,
+  cane: 1,
+  orso: 0.65,
+  coniglio: 1.5,
+  rana: 1.2,
+  pinguino: 1.15,
+  gufo: 0.9,
+  polpo: 1.1,
+  robot: 0.7,
+  alieno: 1.6,
+  fantasma: 0.8,
+  fungo: 1.4,
+  dinosauro: 0.7,
+  maiale: 1.1,
+};
+
 /** Colori plausibili per ogni specie: [colore principale, colore secondario]. */
 const SPECIES_COLORS: Record<Species, [number, number][]> = {
   gatto: [[0xf4a261, 0xfff1dc], [0x6c6f7d, 0xd9dbe3], [0x2b2b2b, 0xeeeeee], [0xe9e2d0, 0xffffff]],

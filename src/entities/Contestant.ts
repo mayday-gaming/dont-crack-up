@@ -36,6 +36,7 @@ export class Contestant {
   strongKnown = false;
   hidden = false;
   laughsCaused = 0;
+  isGuest = false;
   customShort?: string;
   grudge: Contestant | null = null;
   private texKey: string;
@@ -117,7 +118,7 @@ export class Contestant {
     if (this.bubble) {
       const h = this.bubbleHalf;
       this.bubble.setPosition(
-        Phaser.Math.Clamp(this.container.x, h + 60, 900 - h),
+        Phaser.Math.Clamp(this.container.x, h + 90, 1220 - h),
         Math.max(this.bubbleH + 4, this.container.y - this.sprite.displayHeight - 22),
       );
     }
@@ -220,6 +221,7 @@ export class Contestant {
   drawBar() {
     const g = this.bar;
     g.clear();
+    if (this.isGuest) return;
     const w = 34;
     g.fillStyle(0x000000, 0.6);
     g.fillRoundedRect(-w / 2 - 1, -1, w + 2, 6, 2);

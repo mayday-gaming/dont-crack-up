@@ -1,8 +1,31 @@
 export const TILE_W = 64;
 export const TILE_H = 32;
-export const GRID = 12;
+/** Griglia: 3 aree affiancate lungo tx, separate da muretti con un passaggio. */
+export const GW = 23;
+export const GH = 12;
 export const ORIGIN = { x: 480, y: 172 };
-export const DOOR = { tx: 9, ty: 0 };
+export const DOOR = { tx: 4, ty: 0 };
+
+export interface Area {
+  id: string;
+  name: string;
+  x0: number;
+  x1: number;
+  floor: [number, number];
+}
+
+export const AREAS: Area[] = [
+  { id: 'salotto', name: 'Salotto', x0: 0, x1: 7, floor: [0x3a2e4d, 0x433657] },
+  { id: 'cucina', name: 'Cucina', x0: 9, x1: 14, floor: [0x31514f, 0x3b5f5c] },
+  { id: 'giochi', name: 'Sala giochi', x0: 16, x1: 22, floor: [0x4d2f3a, 0x5a3845] },
+];
+/** Colonne dei muretti e righe del passaggio. */
+export const PARTITIONS = [8, 15];
+export const GAP = [4, 5, 6, 7];
+
+export function areaOf(tx: number): Area {
+  return AREAS.find((a) => tx >= a.x0 && tx <= a.x1) ?? (tx < 8 ? AREAS[0] : tx < 15 ? AREAS[1] : AREAS[2]);
+}
 
 export interface Pt {
   tx: number;
@@ -23,14 +46,14 @@ export function fromScreen(x: number, y: number): Pt {
   return { tx: Math.round((dx + dy) / 2), ty: Math.round((dy - dx) / 2) };
 }
 
-export const inGrid = (tx: number, ty: number) => tx >= 0 && ty >= 0 && tx < GRID && ty < GRID;
+export const inGrid = (tx: number, ty: number) => tx >= 0 && ty >= 0 && tx < GW && ty < GH;
 export const dist = (a: Pt, b: Pt) => Math.hypot(a.tx - b.tx, a.ty - b.ty);
 export const manhattan = (a: Pt, b: Pt) => Math.abs(a.tx - b.tx) + Math.abs(a.ty - b.ty);
 
 export class Grid {
   blocked: boolean[][] = [];
   constructor() {
-    for (let x = 0; x < GRID; x++) this.blocked.push(new Array(GRID).fill(false));
+    for (let x = 0; x < GW; x++) this.blocked.push(new Array(GH).fill(false));
   }
   block(tx: number, ty: number) {
     if (inGrid(tx, ty)) this.blocked[tx][ty] = true;
@@ -46,6 +69,7 @@ export class Grid {
     const prev = new Map<number, number>();
     const id = (x: number, y: number) => x * 100 + y;
     const q: Pt[] = [from];
+    let head = 0;
     prev.set(id(from.tx, from.ty), -1);
     const dirs = [
       [1, 0],
@@ -53,8 +77,8 @@ export class Grid {
       [0, 1],
       [0, -1],
     ];
-    while (q.length) {
-      const c = q.shift()!;
+    while (head < q.length) {
+      const c = q[head++];
       if (c.tx === to.tx && c.ty === to.ty) break;
       for (const [dx, dy] of dirs) {
         const nx = c.tx + dx;

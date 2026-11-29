@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { audio } from '../audio/audio';
 import { FONT, FONT_BOLD, H, hiDpi, W } from '../layout';
 import type { RankRow } from './GameScene';
 
@@ -8,6 +9,7 @@ interface EndData {
   pos: number;
   time: number;
   survivors: number;
+  guest?: boolean;
 }
 
 export class EndScene extends Phaser.Scene {
@@ -31,6 +33,8 @@ export class EndScene extends Phaser.Scene {
       : data.survivors > 1
         ? `Hai resistito ${m}:${s}.\nIn stanza restano in ${data.survivors}.`
         : `Sei arrivato ${data.pos}° su ${data.rows.length}.`;
+    const me = data.rows.find((r) => r.isPlayer);
+    const extra = data.guest && me ? `\nDa ospite e in gara hai fatto ridere ${me.laughs} volte.` : '';
 
     this.add
       .text(W / 2, 120, title, {
@@ -44,12 +48,12 @@ export class EndScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setResolution(2);
     this.add
-      .text(W / 2, 236, sub, { fontFamily: FONT, fontSize: '20px', color: '#ffffff', align: 'center' })
+      .text(W / 2, 236, sub + extra, { fontFamily: FONT, fontSize: '20px', color: '#ffffff', align: 'center' })
       .setOrigin(0.5)
       .setResolution(2);
 
     const showPos = data.survivors <= 1;
-    let y = 290;
+    let y = data.guest ? 304 : 290;
     data.rows.slice(0, 12).forEach((r, i) => {
       const p = showPos || i >= data.survivors ? `${i + 1}.` : '—';
       const who = r.isPlayer ? `${r.name} (tu)` : r.name;
@@ -69,7 +73,10 @@ export class EndScene extends Phaser.Scene {
 
     const again = this.add.rectangle(W / 2, H - 150, W - 80, 88, 0xef476f).setStrokeStyle(4, 0xffffff).setInteractive({ useHandCursor: true });
     this.add.text(W / 2, H - 150, 'RIGIOCA', { fontFamily: FONT_BOLD, fontSize: '30px', color: '#fff' }).setOrigin(0.5).setResolution(2);
-    again.on('pointerdown', () => this.scene.start('game'));
+    again.on('pointerdown', () => {
+      audio.click();
+      this.scene.start('game');
+    });
 
     const menu = this.add.rectangle(W / 2, H - 52, W - 80, 64, 0x3a2e4d).setStrokeStyle(2, 0xffffff).setInteractive({ useHandCursor: true });
     this.add.text(W / 2, H - 52, 'MENU', { fontFamily: FONT_BOLD, fontSize: '22px', color: '#fff' }).setOrigin(0.5).setResolution(2);
