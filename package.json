@@ -1,0 +1,21 @@
+{
+  "name": "faccia-seria",
+  "version": "0.1.0",
+  "description": "Faccia Seria — party game comico isometrico: resta serio, fai ridere gli altri.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "phaser": "^3.90.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  },
+  "private": true,
+  "type": "module"
+}
