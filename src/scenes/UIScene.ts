@@ -7,6 +7,7 @@ import { areaOf } from '../systems/iso';
 import { Delivery } from '../ui/Delivery';
 import type { ActionId } from '../ui/events';
 import { LastChance } from '../ui/LastChance';
+import { Perform } from '../ui/Perform';
 import { Resist } from '../ui/Resist';
 import { Stare } from '../ui/Stare';
 import type { GameScene } from './GameScene';
@@ -45,6 +46,7 @@ export class UIScene extends Phaser.Scene {
   delivery!: Delivery;
   stare!: Stare;
   lastChance!: LastChance;
+  perform!: Perform;
   private vignette!: Phaser.GameObjects.Graphics;
   // barra in alto
   private nameT!: Phaser.GameObjects.Text;
@@ -115,6 +117,7 @@ export class UIScene extends Phaser.Scene {
     this.delivery = new Delivery(this);
     this.stare = new Stare(this);
     this.lastChance = new LastChance(this);
+    this.perform = new Perform(this);
     this.vignette = this.add.graphics().setDepth(25000).setAlpha(0);
     for (let i = 0; i < 14; i++) {
       this.vignette.lineStyle(4, 0xef476f, 0.5 * (1 - i / 14));
@@ -124,7 +127,7 @@ export class UIScene extends Phaser.Scene {
 
     let seen = false;
     try {
-      seen = localStorage.getItem('fs-tut3') === '1';
+      seen = localStorage.getItem('fs-tut4') === '1';
     } catch {
       /* niente */
     }
@@ -230,7 +233,7 @@ export class UIScene extends Phaser.Scene {
     const bg = this.add.rectangle(0, 0, W, H, 0x0c0912, 0.97).setOrigin(0).setInteractive();
     const title = this.txt(W / 2, 56, 'Come si gioca', 32, C.gold, true).setOrigin(0.5);
     const steps = [
-      ['Muoviti', 'Tocca il pavimento. Tocca divani e pouf per sederti, armadio, frigo, pianoforte e jukebox per usarli.'],
+      ['Muoviti', 'Tocca il pavimento. Tocca divani e pouf per sederti, armadio, frigo, pianoforte e jukebox per usarli. Sali sul PALCO in sala giochi per esibirti davanti a tutti.'],
       ['Fai ridere', 'Premi un pulsante: vai dal bersaglio e attacchi. Il verde "PUNTO DEBOLE" ti dice lo stile giusto.'],
       ['Tempo comico', 'Dopo la preparazione, tocca quando i cerchi combaciano. Insisti sullo stesso bersaglio per la combo.'],
       ['Sguardo', 'Sfida di sguardi: tocca a ogni battito. Se sei preciso cede lui, se sbagli rischi tu.'],
@@ -251,7 +254,7 @@ export class UIScene extends Phaser.Scene {
     this.tut = this.add.container(0, 0, parts).setDepth(40000);
     btn.on('pointerdown', () => {
       try {
-        localStorage.setItem('fs-tut3', '1');
+        localStorage.setItem('fs-tut4', '1');
       } catch {
         /* niente */
       }
@@ -279,6 +282,7 @@ export class UIScene extends Phaser.Scene {
     this.delivery.update(dt);
     this.stare.update(dt);
     this.lastChance.update(dt);
+    this.perform.update(dt);
 
     const me = gs.player;
     const pm = me.isGuest ? 0 : me.meter;
@@ -404,9 +408,11 @@ export class UIScene extends Phaser.Scene {
     const m = Math.floor(gs.elapsed / 60);
     const s = Math.floor(gs.elapsed % 60);
     this.timeT.setText(`${m}:${s.toString().padStart(2, '0')}`);
-    const weak = me.weakKnown && me.def.weakTo ? STYLE_LABEL[me.def.weakTo] : '???';
+    const total = me.def.weaks?.length ?? 1;
+    const known = [...me.knownWeak].map((s) => STYLE_LABEL[s]);
+    const weak = [...known, ...Array(Math.max(0, total - known.length)).fill('???')].join(', ');
     const imm = me.strongKnown && me.def.strongVs ? STYLE_LABEL[me.def.strongVs] : '???';
-    this.selfT.setText(`IL TUO PUNTO DEBOLE: ${weak}    IMMUNE A: ${imm}`).setColor(me.weakKnown ? '#ff8fa3' : C.dim);
+    this.selfT.setText(`${total > 1 ? 'PUNTI DEBOLI' : 'PUNTO DEBOLE'}: ${weak}   IMMUNE: ${imm}`).setColor(known.length ? '#ff8fa3' : C.dim);
   }
 
   private updateTarget(gs: GameScene, me: Contestant) {

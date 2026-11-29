@@ -148,6 +148,8 @@ export interface CharacterDef {
   look: Look;
   iconic: boolean;
   signature: string[];
+  /** punti deboli aggiuntivi (il giocatore ne ha più di uno nelle difficoltà alte) */
+  weaks?: Style[];
 }
 
 
@@ -316,7 +318,8 @@ export function freshIconic(): CharacterDef[] {
 
 export const DEFAULT_PLAYER_LOOK: Look = { species: 'pinguino', color: 0x22252e, color2: 0xffffff, accessory: 4, height: 1 };
 
-export function playerDef(name: string, look: Look = DEFAULT_PLAYER_LOOK): CharacterDef {
+export function playerDef(name: string, look: Look = DEFAULT_PLAYER_LOOK, nWeak = 1): CharacterDef {
+  const picks = shuffle(STYLES).slice(0, nWeak + 1);
   return {
     id: 'player',
     name,
@@ -324,10 +327,9 @@ export function playerDef(name: string, look: Look = DEFAULT_PLAYER_LOOK): Chara
     gender: 'm',
     style: 'demenziale',
     // anche tu hai un punto debole e un'immunità, a caso: li scopri giocando
-    ...(() => {
-      const [weakTo, strongVs] = shuffle(STYLES).slice(0, 2);
-      return { weakTo, strongVs };
-    })(),
+    weakTo: picks[0],
+    weaks: picks.slice(0, nWeak),
+    strongVs: picks[nWeak],
     temper: 'permaloso',
     tic: '',
     tell: '',

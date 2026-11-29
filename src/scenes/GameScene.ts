@@ -23,6 +23,7 @@ import { COSTUMES } from '../render/charTexture';
 import { type Gag, GagGen } from '../systems/gagGen';
 import { areaOf, DOOR, dist, GH, Grid, GW, inGrid, manhattan, type Pt, toScreen } from '../systems/iso';
 import type { ActionId, UiEvent } from '../ui/events';
+import { ACT_NAME } from '../ui/Perform';
 import { chance, clamp, pick, rand, shuffle, weightedPick } from '../util';
 import type { UIScene } from './UIScene';
 
@@ -145,7 +146,7 @@ export class GameScene extends Phaser.Scene {
     resetNicks();
     const used = new Set<string>([name, ...ICONIC.map((c) => c.name.split(' ')[0])]);
     const defs: CharacterDef[] = [...freshIconic(), ...Array.from({ length: 7 }, () => generateCharacter(used))];
-    this.player = new Contestant(this, playerDef(name, this.registry.get('playerLook') as Look | undefined), true, 4, 8);
+    this.player = new Contestant(this, playerDef(name, this.registry.get('playerLook') as Look | undefined, this.diff.weakCount), true, 4, 8);
     this.cast.push(this.player);
     const spots = shuffle(this.allFree()).filter((p) => manhattan(p, this.player.pos) > 1);
     // almeno 3 concorrenti vicino a te, gli altri ovunque
@@ -438,6 +439,7 @@ export class GameScene extends Phaser.Scene {
     const key = it.kind;
     const ready = (this.thingCd.get(key) ?? 0) <= this.elapsed;
     if (it.kind === 'armadio') return this.dress(c);
+    if (it.kind === 'palco') return this.performOnStage(c);
     if (it.kind === 'frigo') return this.fridge(c);
     if (!ready) {
       if (c.isPlayer) this.feed(it.name, 'Qualcuno l\'ha appena usato. Riprova tra poco.', 0xbbbbbb, 1, 2000);
@@ -446,6 +448,107 @@ export class GameScene extends Phaser.Scene {
     this.thingCd.set(key, this.elapsed + 14);
     if (it.kind === 'pianoforte') this.playPiano(c);
     else this.playJukebox(c);
+  }
+
+  /** Sale sul palco ed esibisce un numero davanti a tutta la stanza. */
+  performOnStage(c: Contestant) {
+    const st = this.room.stage;
+    if (st.by && st.by !== c) {
+      if (c.isPlayer) this.feed('Palco', 'Sul palco c\'è già qualcuno. Aspetta il tuo turno!', 0xbbbbbb, 1, 2000);
+      return;
+    }
+    if ((this.thingCd.get('palco') ?? 0) > this.elapsed) {
+      if (c.isPlayer) this.feed('Palco', `Il pubblico deve riprendersi: riprova tra ${Math.ceil((this.thingCd.get('palco') ?? 0) - this.elapsed)} secondi.`, 0xbbbbbb, 1, 2500);
+      return;
+    }
+    this.thingCd.set('palco', this.elapsed + 30);
+    c.sit(st);
+    c.sprite.setScale(0.45, 0.45 * c.def.look.height);
+    const act = pick(['standup', 'canzone', 'mimo'] as const);
+    const name = c.isPlayer ? 'Sali tu' : `${c.short} sale`;
+    this.banner(`${name} sul palco!\n${ACT_NAME[act]}`, '#ffd166');
+    audio.fanfare();
+    // riflettore sul palco, tutti si girano a guardare
+    const s = toScreen(st.tx, st.ty);
+    const light = this.add.graphics().setDepth(s.y + 10);
+    light.fillStyle(0xfff3c4, 0.22);
+    light.fillTriangle(s.x - 6, s.y - 260, s.x - 70, s.y, s.x + 70, s.y);
+    light.fillStyle(0xfff3c4, 0.25);
+    light.fillEllipse(s.x, s.y - 4, 120, 40);
+    light.setAlpha(0);
+    this.tweens.add({ targets: light, alpha: 1, duration: 300 });
+    for (const o of this.alive()) if (o !== c && !o.busy && !o.moving) o.face(c);
+    c.busy = true;
+    const lines = STAGE_LINES[act];
+    let li = 0;
+    const sayNext = () => {
+      if (li < lines.length && c.alive) {
+        const text = lines[li++].replace(/\{A\}/g, c.short);
+        c.say(text, 2600);
+        if (c.isPlayer || this.nearPlayer(c, 9)) this.feed(`${c.isPlayer ? 'Tu' : c.short} sul palco`, text.replace(/\*/g, ''), 0xffd166, 2, 2600);
+      }
+    };
+    const end = (score: number) => {
+      this.stageEffect(c, act, score);
+      this.later(1400, () => {
+        this.tweens.add({ targets: light, alpha: 0, duration: 300, onComplete: () => light.destroy() });
+        if (c.alive && !c.laughing) {
+          c.standUp();
+          const spot = this.freeNear({ tx: 19, ty: 6 }, c, 2);
+          if (spot) c.setTile(spot.tx, spot.ty);
+        }
+        c.busy = false;
+      });
+    };
+    sayNext();
+    if (c.isPlayer && this.ui?.perform) {
+      this.playerPending = true;
+      this.cameras.main.zoomTo(DPR * 1.15, 400, 'Sine.easeInOut');
+      const p = this.ui.perform;
+      p.onBeat = (ok) => {
+        if (ok) this.tweens.add({ targets: c.sprite, y: -8, yoyo: true, duration: 120, onComplete: () => c.sprite.setY(2) });
+        if (ok && act !== 'canzone') sayNext();
+      };
+      p.start(act, this.diff.sev + 0.2, (score) => {
+        this.playerPending = false;
+        this.cameras.main.zoomTo(DPR, 400, 'Sine.easeInOut');
+        end(score);
+      });
+    } else {
+      const score = rand(0.3, 0.95);
+      this.later(2700, sayNext);
+      this.later(5200, () => {
+        if (this.over || !c.alive || c.laughing) {
+          light.destroy();
+          c.busy = false;
+          return;
+        }
+        end(score);
+      });
+    }
+  }
+
+  /** L'effetto dell'esibizione su tutta la stanza: bene = risate, male = fischi. */
+  stageEffect(c: Contestant, act: 'standup' | 'canzone' | 'mimo', score: number) {
+    const style: Style = act === 'canzone' ? 'musicale' : act === 'mimo' ? 'fisico' : pick(['cinico', 'demenziale', 'parole'] as const);
+    const text = STAGE_LINES[act][STAGE_LINES[act].length - 1].replace(/\{A\}/g, c.short);
+    const gag = this.gen.custom(text, `stage:${act}:${c.def.id}`, style, 'evento', c.who, null, 12 + 36 * score);
+    gag.fresh = 1;
+    if (score >= 0.5) {
+      audio.laughTrack(Math.min(1, score));
+      this.floatText(c, score >= 0.8 ? 'OVAZIONE!' : 'applausi', '#80ed99', -24);
+    } else if (score < 0.3) {
+      audio.cricket();
+      this.floatText(c, 'fischi...', '#ff8fa3', -24);
+      // figuraccia: chi si è esibito fa fatica a restare serio
+      if (c.isPlayer) this.applyLaugh(c, 12);
+      else this.applyLaugh(c, 15 * c.temper.gain);
+    }
+    if (score < 0.2) return;
+    for (const o of this.alive()) {
+      if (o === c || dist(o.pos, c.pos) > 8) continue;
+      this.hit(o, gag, c, 1, false);
+    }
   }
 
   /** Armadio: ti travesti. Gli altri ti vedono e per un po' le tue gag valgono di più. */
@@ -696,7 +799,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   affinity(c: Contestant, style: Style) {
-    if (c.def.weakTo === style) return 1.8;
+    if (c.def.weakTo === style || c.def.weaks?.includes(style)) return 1.8;
     if (c.def.strongVs === style) return 0.5;
     return 1;
   }
@@ -707,11 +810,21 @@ export class GameScene extends Phaser.Scene {
     const power = gag.power * aff * (gag.fresh ?? 1) * c.temper.gain * actor.temper.power * mult * rand(0.85, 1.15);
 
     if (c.isPlayer) {
-      if (this.ui?.lastChance?.active || this.ui?.stare?.active) return;
+      if (this.ui?.lastChance?.active || this.ui?.stare?.active || this.ui?.perform?.active) return;
       const hurt = power * this.diff.hurt;
       // scopri i tuoi punti deboli quando ti colpiscono... e lo scoprono anche gli altri
       if (!bystander && aff > 1) {
-        if (!c.weakKnown) this.feed('Punto debole', `Il tuo punto debole è: ${styleWord(gag.style)}. Ora lo sanno tutti, e lo useranno!`, 0xef476f, 4, 4500);
+        if (!c.knownWeak.has(gag.style)) {
+          const left = (c.def.weaks?.length ?? 1) - c.knownWeak.size - 1;
+          this.feed(
+            'Punto debole',
+            `Ti hanno beccato: ${styleWord(gag.style)} è un tuo punto debole. Ora lo sanno tutti!${left > 0 ? ` Ne hai ancora ${left} da scoprire.` : ''}`,
+            0xef476f,
+            4,
+            4500,
+          );
+        }
+        c.knownWeak.add(gag.style);
         c.weakKnown = true;
         this.floatText(c, 'punto debole!', '#ef476f', -18);
       } else if (!bystander && aff < 1) {
@@ -732,7 +845,9 @@ export class GameScene extends Phaser.Scene {
       audio.speak(gag.text, this.pitchOf(actor));
       // primo piano: la telecamera si stringe su di te
       this.cameras.main.zoomTo(DPR * 1.25, 380, 'Sine.easeInOut');
-      resist.start(name, gag.text, c.meter / 100, (r) => {
+      const severity = (c.meter / 100) * 0.55 + (aff > 1 ? 0.35 : 0) + this.diff.sev;
+      if (aff > 1) this.cameras.main.shake(220, 0.006);
+      resist.start({ attacker: name, text: gag.text, severity, weak: aff > 1, modes: this.diff.modes }, (r) => {
         this.cameras.main.zoomTo(DPR, 420, 'Sine.easeInOut');
         if (r.factor < 0.5) audio.ding();
         else if (r.factor >= 1) {
@@ -1063,6 +1178,12 @@ export class GameScene extends Phaser.Scene {
           c.wander = rand(7, 12);
           return;
         }
+      } else if (r < 0.24 && r >= 0.21) {
+        const stage = this.room.things.find((t) => t.kind === 'palco')!;
+        if (!this.room.stage.by && (this.thingCd.get('palco') ?? 0) <= this.elapsed && dist(this.room.stage, c.pos) < 12) {
+          this.goInteract(c, stage);
+          return;
+        }
       } else if (r < 0.21) {
         const th = this.room.things.find(
           (t) => (t.kind === 'pianoforte' || t.kind === 'jukebox') && dist(t.tiles[0], c.pos) < 6 && (this.thingCd.get(t.kind) ?? 0) <= this.elapsed,
@@ -1169,8 +1290,8 @@ export class GameScene extends Phaser.Scene {
 
   aiChooseGag(c: Contestant, t: Contestant): Gag {
     // la voce gira: se il tuo punto debole è noto, lo usano contro di te
-    if (t.isPlayer && t.weakKnown && t.def.weakTo && chance(0.6)) {
-      const w = t.def.weakTo;
+    if (t.isPlayer && t.knownWeak.size && chance(0.65)) {
+      const w = pick([...t.knownWeak]);
       return w === 'imitatore' && chance(0.5) ? this.gen.imitazione(c.who, t.who) : this.gen.battuta(w, c.who, t.who);
     }
     if (this.gen.hasTormentone(c.def.id) && chance(0.5)) {
@@ -1196,7 +1317,7 @@ export class GameScene extends Phaser.Scene {
   /** Un pannello di gioco (prova, tempo comico, sguardi, ultima possibilità) è aperto. */
   uiBusy() {
     const u = this.ui;
-    return !!u && (u.resist?.active || u.delivery?.active || u.stare?.active || u.lastChance?.active);
+    return !!u && (u.resist?.active || u.delivery?.active || u.stare?.active || u.lastChance?.active || u.perform?.active);
   }
 
   playerReady() {
@@ -1694,3 +1815,21 @@ const STYLE_WORD: Record<Style, string> = {
 function styleWord(s: Style) {
   return STYLE_WORD[s];
 }
+
+const STAGE_LINES: Record<'standup' | 'canzone' | 'mimo', string[]> = {
+  standup: [
+    '*{A} prende il microfono*: Buonasera! Sapete qual è il colmo per un comico? Restare serio.',
+    'Mia nonna dice che sono un fenomeno. Da baraccone, ma un fenomeno.',
+    'Grazie, siete un pubblico meraviglioso. Soprattutto quello in fondo che fa finta di niente.',
+  ],
+  canzone: [
+    '♪ Restare serio è la mia missione, ma questa stanza è una prigione ♪',
+    '♪ Ridi, ridi, che la vita è un caffè... corretto ♪',
+    '♪ E se ridi tu, rido anch\'io... ma prima tu, per favore ♪',
+  ],
+  mimo: [
+    '*{A} mima un uomo chiuso in un ascensore invisibile*',
+    '*{A} mima di tirare una fune... e dall\'altra parte c\'è un elefante*',
+    '*{A} mima di inciampare sul nulla e finisce in un inchino perfetto*',
+  ],
+};

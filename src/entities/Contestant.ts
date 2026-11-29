@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { type CharacterDef, type Look, STYLE_COLOR, TEMPER } from '../data/characters';
+import { type CharacterDef, type Look, type Style, STYLE_COLOR, TEMPER } from '../data/characters';
 import type { Seat } from '../render/room';
 import type { PropDef } from '../data/jokes';
 import { CHAR_H, makeCharTexture } from '../render/charTexture';
@@ -44,6 +44,8 @@ export class Contestant {
   hidden = false;
   laughsCaused = 0;
   isGuest = false;
+  /** punti deboli già scoperti (per il giocatore, che può averne più di uno) */
+  knownWeak = new Set<Style>();
   /** da quanto è occupato (rete di sicurezza contro gli stati bloccati) */
   busyT = 0;
   customShort?: string;

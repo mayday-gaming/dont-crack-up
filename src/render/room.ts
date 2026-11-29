@@ -71,7 +71,7 @@ export interface Seat {
   by: unknown | null;
 }
 
-export type ThingKind = 'armadio' | 'pianoforte' | 'jukebox' | 'frigo';
+export type ThingKind = 'armadio' | 'pianoforte' | 'jukebox' | 'frigo' | 'palco';
 export interface Thing {
   kind: ThingKind;
   name: string;
@@ -81,6 +81,8 @@ export interface Thing {
 export interface RoomInfo {
   seats: Seat[];
   things: Thing[];
+  /** il punto dove ci si esibisce, al centro del palco */
+  stage: Seat;
 }
 
 function tag(scene: Phaser.Scene, tx: number, ty: number, h: number, text: string) {
@@ -359,7 +361,40 @@ export function buildRoom(scene: Phaser.Scene, grid: Grid): RoomInfo {
     seats.push({ tx, ty, h: 12, name: 'pouf', by: null });
   }
   plant(scene, grid, 22, 11);
-  return { seats, things };
+
+  // --- PALCO (sala giochi): pedana, sipario e riflettori
+  const stageTiles: { tx: number; ty: number }[] = [];
+  for (let tx = 20; tx <= 22; tx++)
+    for (let ty = 5; ty <= 7; ty++) {
+      stageTiles.push({ tx, ty });
+      grid.block(tx, ty);
+      boxRect(scene, tx - 0.5, ty - 0.5, tx + 0.5, ty + 0.5, 14, 0x9c6644, depthOf(tx, ty, -4));
+    }
+  {
+    // sipario sul lato di fondo del palco
+    for (let tx = 20; tx <= 22; tx++) boxRect(scene, tx - 0.5, 4.38, tx + 0.5, 4.5, 92, 0xb0413e, depthOf(tx, 4, -6), 0);
+    const g = scene.add.graphics().setDepth(depthOf(22, 4, -5));
+    g.lineStyle(2, 0x7a1f2b, 0.8);
+    for (let x = 19.7; x <= 22.4; x += 0.35) {
+      const a = toScreen(x, 4.38);
+      g.lineBetween(a.x, a.y - 4, a.x, a.y - 88);
+    }
+    const top0 = toScreen(19.5, 4.38);
+    const top1 = toScreen(22.5, 4.38);
+    g.fillStyle(0xe0a94a);
+    g.fillPoints([V(top0.x, top0.y - 92), V(top1.x, top1.y - 92), V(top1.x, top1.y - 84), V(top0.x, top0.y - 84)], true);
+    // luci a pavimento sul bordo del palco
+    const lights = scene.add.graphics().setDepth(depthOf(22, 7, 2));
+    for (let tx = 20; tx <= 22; tx++) {
+      const c = toScreen(tx, 7.45);
+      lights.fillStyle(0xffd166, 0.95);
+      lights.fillCircle(c.x, c.y - 14, 2.5);
+    }
+  }
+  things.push({ kind: 'palco', name: 'Palco', tiles: stageTiles });
+  tag(scene, 21, 4.5, 100, 'PALCO');
+  const stage: Seat = { tx: 21, ty: 6, h: 14, name: 'palco', by: null };
+  return { seats, things, stage };
 }
 
 function plant(scene: Phaser.Scene, grid: Grid, tx: number, ty: number) {
