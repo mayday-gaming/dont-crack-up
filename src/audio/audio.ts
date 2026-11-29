@@ -320,6 +320,86 @@ class GameAudio {
     }
   }
 
+  /** Battito del cuore quando stai per ridere. */
+  heartbeat() {
+    if (!this.ok) return;
+    const t = this.ctx!.currentTime;
+    this.tone(62, t, 0.16, { type: 'sine', gain: 0.55, to: 40 });
+    this.tone(58, t + 0.2, 0.14, { type: 'sine', gain: 0.4, to: 38 });
+  }
+
+  /** Risatina trattenuta: "pff". */
+  chuckle(pitch = 1) {
+    if (!this.ok) return;
+    const t = this.ctx!.currentTime;
+    this.noise(t, 0.09, { gain: 0.14, type: 'bandpass', f: 1400 * pitch, q: 2 });
+    this.tone(260 * pitch, t + 0.05, 0.08, { type: 'sawtooth', gain: 0.06, filter: 1200 });
+  }
+
+  /** Il pubblico in studio che ride (intensità 0..1). */
+  laughTrack(intensity = 0.6) {
+    if (!this.ok) return;
+    const ctx = this.ctx!;
+    const t0 = ctx.currentTime;
+    const voices = Math.round(3 + intensity * 6);
+    for (let v = 0; v < voices; v++) {
+      const base = 150 + Math.random() * 220;
+      const start = t0 + Math.random() * 0.25;
+      const n = 3 + Math.floor(Math.random() * 4 * intensity + 1);
+      for (let i = 0; i < n; i++) {
+        const t = start + i * (0.12 + Math.random() * 0.05);
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(base * (1.1 - i * 0.04), t);
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 800 + Math.random() * 400;
+        bp.Q.value = 1.5;
+        const g = ctx.createGain();
+        const peak = (0.05 + 0.05 * intensity) * (1 - i / (n + 2));
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(Math.max(0.001, peak), t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+        o.connect(bp).connect(g).connect(this.sfx!);
+        o.start(t);
+        o.stop(t + 0.12);
+      }
+    }
+    this.applause(0.4 + intensity * 0.8);
+  }
+
+  /** Qualcuno ti ha preso di mira. */
+  uhoh() {
+    if (!this.ok) return;
+    const t = this.ctx!.currentTime;
+    this.tone(660, t, 0.13, { type: 'triangle', gain: 0.14 });
+    this.tone(440, t + 0.15, 0.2, { type: 'triangle', gain: 0.14 });
+  }
+
+  /** Ba-dum-tss: battuta sganciata al momento perfetto. */
+  rimshot() {
+    if (!this.ok) return;
+    const t = this.ctx!.currentTime;
+    this.tone(180, t, 0.14, { type: 'sine', gain: 0.5, to: 110 });
+    this.tone(120, t + 0.14, 0.18, { type: 'sine', gain: 0.55, to: 70 });
+    this.noise(t + 0.3, 0.6, { gain: 0.22, f: 7000 });
+  }
+
+  /** Battuta andata a vuoto: grillo nel silenzio. */
+  cricket() {
+    if (!this.ok) return;
+    const t = this.ctx!.currentTime;
+    for (let i = 0; i < 3; i++) this.tone(4200, t + i * 0.09, 0.05, { type: 'square', gain: 0.03, filter: 6000 });
+    for (let i = 0; i < 3; i++) this.tone(4200, t + 0.5 + i * 0.09, 0.05, { type: 'square', gain: 0.03, filter: 6000 });
+  }
+
+  /** Tick del tempo comico. */
+  tick(hi = false) {
+    if (!this.ok) return;
+    const t = this.ctx!.currentTime;
+    this.tone(hi ? 1800 : 1200, t, 0.04, { type: 'square', gain: 0.05, filter: 4000 });
+  }
+
   // ------------------------------------------------------------ voce
 
   speak(text: string, pitch = 1, rate = 1.05) {
@@ -327,7 +407,7 @@ class GameAudio {
     try {
       if (!('speechSynthesis' in window)) return;
       const clean = text
-        .replace(/[*«»♪🔁]/g, ' ')
+        .replace(/[*«»♪]/g, ' ')
         .replace(/\p{Extended_Pictographic}/gu, ' ')
         .replace(/\s+/g, ' ')
         .trim();

@@ -27,7 +27,7 @@ export class EndScene extends Phaser.Scene {
     const s = Math.floor(data.time % 60)
       .toString()
       .padStart(2, '0');
-    const title = data.playerWon ? '🏆\nHAI VINTO!' : '😂\nSEI FUORI!';
+    const title = data.playerWon ? 'HAI VINTO!' : 'SEI FUORI!';
     const sub = data.playerWon
       ? `Sei rimasto serio fino alla fine (${m}:${s}).`
       : data.survivors > 1
@@ -61,13 +61,13 @@ export class EndScene extends Phaser.Scene {
       this.add.text(40, y, p, { fontFamily: FONT, fontSize: '18px', color: col }).setResolution(2);
       this.add.text(84, y, who, { fontFamily: FONT, fontSize: '18px', color: col, fontStyle: r.isPlayer ? 'bold' : '' }).setResolution(2);
       this.add
-        .text(W - 40, y, `😂 ${r.laughs}`, { fontFamily: FONT, fontSize: '18px', color: col })
+        .text(W - 40, y, `${r.laughs} risate`, { fontFamily: FONT, fontSize: '18px', color: col })
         .setOrigin(1, 0)
         .setResolution(2);
       y += 36;
     });
     this.add
-      .text(W - 40, y + 4, '😂 = risate provocate', { fontFamily: FONT, fontSize: '13px', color: '#888888' })
+      .text(W - 40, y + 4, 'risate = quante volte hai fatto ridere qualcuno', { fontFamily: FONT, fontSize: '13px', color: '#888888' })
       .setOrigin(1, 0)
       .setResolution(2);
 

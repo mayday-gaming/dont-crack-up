@@ -104,7 +104,6 @@ export class GagGen {
     if (!t || this.now - t.t < 40) return null;
     this.torm.delete(actor.id);
     const g = this.fill(t.raw, t.tpl, t.style, t.kind, actor, target);
-    g.text = '🔁 ' + g.text;
     g.tormentone = true;
     return g;
   }

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { audio } from '../audio/audio';
+import { makeIcons } from '../render/icons';
 import { FONT, FONT_BOLD, H, hiDpi, W } from '../layout';
 
 export class MenuScene extends Phaser.Scene {
@@ -31,7 +32,8 @@ export class MenuScene extends Phaser.Scene {
       });
     }
 
-    this.add.text(W / 2, 170, '😐', { fontSize: '96px' }).setOrigin(0.5).setResolution(2);
+    makeIcons(this);
+    this.add.image(W / 2, 170, 'ic-serious').setScale(0.5);
     this.add
       .text(W / 2, 290, 'FACCIA\nSERIA', {
         fontFamily: FONT_BOLD,

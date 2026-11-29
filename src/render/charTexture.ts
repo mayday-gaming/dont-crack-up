@@ -52,7 +52,7 @@ function face(g: G, cx: number, cy: number, mood: Mood, opt: { gap?: number; eye
   }
 }
 
-interface Anchor {
+export interface Anchor {
   fx: number; // centro faccia
   fy: number;
   top: number; // sommità della testa
@@ -388,7 +388,7 @@ function accessory(g: G, a: Anchor, kind: number) {
 }
 
 /** Disegna una creatura e la salva come texture. */
-export function makeCharTexture(scene: Phaser.Scene, key: string, look: Look, mood: Mood = 'flat') {
+export function makeCharTexture(scene: Phaser.Scene, key: string, look: Look, mood: Mood = 'flat'): Anchor {
   if (scene.textures.exists(key)) scene.textures.remove(key);
   const g = scene.make.graphics({ x: 0, y: 0 }, false);
   g.scaleCanvas(RES, RES);
@@ -396,4 +396,5 @@ export function makeCharTexture(scene: Phaser.Scene, key: string, look: Look, mo
   accessory(g, a, look.accessory);
   g.generateTexture(key, CHAR_W * RES, CHAR_H * RES);
   g.destroy();
+  return a;
 }

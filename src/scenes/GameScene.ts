@@ -14,6 +14,7 @@ import {
 import * as J from '../data/jokes';
 import { Contestant } from '../entities/Contestant';
 import { DPR, FONT, TOP, VIEW_H, W } from '../layout';
+import { makeIcons, propKey } from '../render/icons';
 import { buildRoom } from '../render/room';
 import { type Gag, GagGen } from '../systems/gagGen';
 import { areaOf, DOOR, dist, GH, Grid, GW, inGrid, manhattan, type Pt, toScreen } from '../systems/iso';
@@ -25,7 +26,7 @@ interface FloorProp {
   def: J.PropDef;
   tx: number;
   ty: number;
-  icon: Phaser.GameObjects.Text;
+  icon: Phaser.GameObjects.Image;
 }
 
 export interface RankRow {
@@ -82,6 +83,10 @@ export class GameScene extends Phaser.Scene {
   frozen = false;
   hostN = 0;
   frozenFor = 0;
+  comboTarget: Contestant | null = null;
+  comboN = 0;
+  comboT = -99;
+  heartT = 0;
   // rientro
   playerOut = false;
   reentryUsed = false;
@@ -115,8 +120,12 @@ export class GameScene extends Phaser.Scene {
     this.guestLeft = 0;
     this.offered = shuffle(PLAYER_STYLES).slice(0, 3);
 
+    makeIcons(this);
     this.grid = new Grid();
     buildRoom(this, this.grid);
+    this.comboTarget = null;
+    this.comboN = 0;
+    this.comboT = -99;
 
     // --- cast, sparso nelle tre aree
     const name = ((this.registry.get('playerName') as string) || 'Novellino').slice(0, 14);
@@ -159,7 +168,7 @@ export class GameScene extends Phaser.Scene {
       audio.stopSpeech();
     });
 
-    this.ticker('🎬 Si comincia! Chi ride due volte è fuori.');
+    this.ticker('Si comincia! Chi ride due volte è fuori.');
     this.feed('Regia', 'Benvenuto! Ci sono tre stanze: Salotto, Cucina e Sala giochi. Per ora nessuno ti attacca: prova a far ridere qualcuno!', 0xffd166, 2, 7000);
   }
 
@@ -249,10 +258,10 @@ export class GameScene extends Phaser.Scene {
     }
     const s = toScreen(spot.tx, spot.ty);
     const icon = this.add
-      .text(s.x, s.y + 2, def.icon, { fontSize: def.special ? '30px' : '22px' })
+      .image(s.x, s.y + 2, propKey(def.id))
       .setOrigin(0.5, 0.85)
-      .setDepth(s.y - 2)
-      .setResolution(3);
+      .setScale(def.special ? 0.62 : 0.46)
+      .setDepth(s.y - 2);
     this.tweens.add({ targets: icon, y: s.y - 3, yoyo: true, repeat: -1, duration: 700 + Math.random() * 300, ease: 'Sine.InOut' });
     this.props.push({ def, tx: spot.tx, ty: spot.ty, icon });
   }
@@ -268,8 +277,8 @@ export class GameScene extends Phaser.Scene {
     c.refresh();
     if (c.isPlayer) {
       audio.pop();
-      this.feed('Tu', `Hai raccolto: ${p.def.icon} ${p.def.name}. Usalo col pulsante Oggetto!`, 0x00e5ff, 2, 3000);
-    } else if (p.def.special) this.ticker(`🎁 ${c.short} ha preso la scatola misteriosa!`);
+      this.feed('Tu', `Hai raccolto: ${p.def.name}. Usalo col pulsante Oggetto!`, 0x00e5ff, 2, 3000);
+    } else if (p.def.special) this.ticker(`${c.short} ha preso la scatola misteriosa!`);
   }
 
   respawnLater(def: J.PropDef) {
@@ -370,10 +379,14 @@ export class GameScene extends Phaser.Scene {
         audio.speak(gag.text, this.pitchOf(actor), 1.1);
       }
     } else if (this.nearPlayer(actor, 6)) {
-      this.popIcon(actor, '💬');
+      this.popIcon(actor, 'ic-talk');
+    }
+    // chi è vicino si gira a guardare
+    for (const o of this.alive()) {
+      if (o !== actor && !o.isPlayer && !o.busy && !o.moving && dist(o.pos, actor.pos) <= 3) o.face(actor);
     }
     if (!actor.isPlayer) this.aiGags++;
-    const hitAt = target.isPlayer ? 250 : Math.min(dur * 0.55, 2000);
+    const hitAt = target.isPlayer ? 250 : actor.isPlayer ? 500 : Math.min(dur * 0.55, 2000);
     this.later(hitAt, () => {
       if (this.over || !actor.alive) return;
       this.hit(target, gag, actor, 1, false);
@@ -416,9 +429,15 @@ export class GameScene extends Phaser.Scene {
       const name = actor.alive ? actor.short : 'La regia';
       audio.alert();
       audio.speak(gag.text, this.pitchOf(actor));
+      // primo piano: la telecamera si stringe su di te
+      this.cameras.main.zoomTo(DPR * 1.25, 380, 'Sine.easeInOut');
       resist.start(name, gag.text, c.meter / 100, (r) => {
+        this.cameras.main.zoomTo(DPR, 420, 'Sine.easeInOut');
         if (r.factor < 0.5) audio.ding();
-        else if (r.factor >= 1) audio.boing();
+        else if (r.factor >= 1) {
+          audio.boing();
+          audio.laughTrack(0.4);
+        }
         this.applyLaugh(c, power * r.factor, gag, actor);
       });
       return;
@@ -427,23 +446,29 @@ export class GameScene extends Phaser.Scene {
     if (!bystander) {
       if (aff > 1) {
         c.weakKnown = true;
-        this.floatText(c, '😂 punto debole!', '#ffd166', -18);
+        this.floatText(c, 'punto debole!', '#ffd166', -18);
         if (actor.isPlayer) this.feed('Scoperto!', `${c.short} non resiste a: ${styleWord(gag.style)}. Insisti con quello!`, 0x80ed99, 3, 3500);
       } else if (aff < 1) {
         c.strongKnown = true;
-        this.floatText(c, '😐 non mi tocca', '#c0c6d0', -18);
+        this.floatText(c, 'non mi tocca', '#c0c6d0', -18);
         if (actor.isPlayer) this.feed('Niente da fare', `${c.short} è immune a: ${styleWord(gag.style)}. Prova altro.`, 0x8d99ae, 3, 3500);
       } else if ((gag.fresh ?? 1) < 0.5) {
-        this.floatText(c, '🥱 già sentita', '#c0c6d0', -18);
+        this.floatText(c, 'già sentita...', '#c0c6d0', -18);
       }
-      if (gag.tormentone) this.floatText(c, '🔁 tormentone!', '#ff70a6', -34);
+      if (gag.tormentone) this.floatText(c, 'tormentone!', '#ff70a6', -34);
     }
     this.applyLaugh(c, power, gag, actor);
   }
 
   applyLaugh(c: Contestant, amt: number, gag?: Gag, actor?: Contestant) {
     if (!c.alive || c.laughing || c.hidden || c.isGuest) return;
+    const before = c.meter;
     c.meter += amt;
+    // si sente che sta trattenendo la risata
+    if (!c.isPlayer && this.nearPlayer(c, 6) && ((before < 45 && c.meter >= 45) || (before < 72 && c.meter >= 72)) && c.meter < 100) {
+      audio.chuckle(this.pitchOf(c));
+      this.floatText(c, c.meter >= 72 ? 'pfff...' : 'mmh...', '#ffb3c6', -20);
+    }
     if (amt >= 1 && (c.isPlayer || this.nearPlayer(c, 5))) this.floatText(c, `+${Math.round(amt)}`, '#ff8fa3');
     c.refresh();
     if (c.meter >= 100) this.laughOut(c, actor, gag);
@@ -455,7 +480,7 @@ export class GameScene extends Phaser.Scene {
     c.stop();
     c.meter = 100;
     c.setMood('laugh');
-    c.tellIcon.setText('');
+    c.tears();
     c.say(pick(J.LAUGHS), 1800, 0xffe066);
     audio.laugh(this.pitchOf(c));
     this.tweens.add({ targets: c.sprite, angle: { from: -8, to: 8 }, yoyo: true, repeat: 6, duration: 90, onComplete: () => c.sprite.setAngle(0) });
@@ -466,7 +491,8 @@ export class GameScene extends Phaser.Scene {
       by.laughsCaused++;
       if (gag) this.gen.addTormentone(by.def.id, gag);
     }
-    if (by?.isPlayer) audio.applause(1.2);
+    if (by?.isPlayer) audio.laughTrack(1);
+    else if (this.nearPlayer(c, 6)) audio.laughTrack(0.5);
     // la risata è contagiosa
     this.later(500, () => {
       for (const o of this.alive()) {
@@ -502,17 +528,19 @@ export class GameScene extends Phaser.Scene {
     spot.setAlpha(0);
     this.tweens.add({ targets: spot, alpha: 1, duration: 300 });
     const rec = this.add
-      .text(c.container.x, c.container.y - 150, '📺 REPLAY', { fontFamily: FONT, fontSize: '14px', color: '#ef476f', fontStyle: 'bold', stroke: '#000', strokeThickness: 4 })
+      .text(c.container.x + 6, c.container.y - 150, 'REPLAY', { fontFamily: FONT, fontSize: '14px', color: '#ef476f', fontStyle: 'bold', stroke: '#000', strokeThickness: 4 })
       .setOrigin(0.5)
       .setDepth(14001)
       .setResolution(3);
+    const dot = this.add.circle(rec.x - rec.width / 2 - 8, rec.y, 4, 0xef476f).setDepth(14001);
+    this.tweens.add({ targets: dot, alpha: 0.2, yoyo: true, repeat: 8, duration: 220 });
 
     audio.fanfare();
-    this.banner(elim ? `❌ ${who} ELIMINATO\n📍 ${where}` : `🟨 AMMONIZIONE: ${who}\n📍 ${where}`, elim ? '#ef476f' : '#ffd166');
+    this.banner(elim ? `${who} ELIMINATO\n${where}` : `AMMONIZIONE: ${who}\n${where}`, elim ? '#ef476f' : '#ffd166');
     this.ticker(
       elim
-        ? `💥 ${c.isPlayer ? 'Sei stato eliminato' : `${c.short} eliminato`} in ${where}${by ? ` (colpa di ${by.isPlayer ? 'te' : by.short})` : ''}`
-        : `🟨 ${c.isPlayer ? 'Hai riso' : `${c.short} ha riso`} in ${where}${by ? ` (colpa di ${by.isPlayer ? 'te' : by.short})` : ''}`,
+        ? `${c.isPlayer ? 'Sei stato eliminato' : `${c.short} eliminato`} in ${where}${by ? ` (colpa di ${by.isPlayer ? 'te' : by.short})` : ''}`
+        : `${c.isPlayer ? 'Hai riso' : `${c.short} ha riso`} in ${where}${by ? ` (colpa di ${by.isPlayer ? 'te' : by.short})` : ''}`,
     );
 
     // il conduttore appare accanto
@@ -525,7 +553,7 @@ export class GameScene extends Phaser.Scene {
     const host = new Contestant(this, hdef, false, hp.tx, hp.ty);
     host.customShort = h.name;
     host.isGuest = true;
-    host.label.setText(`🎤 ${h.name}`).setColor('#ffd166');
+    host.label.setText(h.name).setColor('#ffd166');
     host.sprite.disableInteractive();
     host.container.setScale(0.2).setAlpha(0);
     host.face(c);
@@ -542,14 +570,14 @@ export class GameScene extends Phaser.Scene {
         : pick([`Fermi tutti! ${c.short} ha riso, in ${where}. Prima ammonizione!`, `L'abbiamo visto tutti: ${name} ha ceduto. Cartellino giallo!`]) + blame;
     this.later(450, () => {
       host.say(line, 2600, 0xfff3c4);
-      this.feed(`🎤 ${h.name}`, line, 0xffd166, 4, 3500);
+      this.feed(h.name, line, 0xffd166, 4, 3500);
       audio.speak(line, this.pitchOf(host), 1.08);
       if (elim) audio.wahwah();
       else audio.buzzer();
     });
 
     this.later(2900, () => {
-      this.tweens.add({ targets: [spot, rec], alpha: 0, duration: 250, onComplete: () => (spot.destroy(), rec.destroy()) });
+      this.tweens.add({ targets: [spot, rec, dot], alpha: 0, duration: 250, onComplete: () => (spot.destroy(), rec.destroy(), dot.destroy()) });
       this.tweens.add({ targets: host.container, scale: 0.2, alpha: 0, duration: 250, onComplete: () => host.destroy() });
       c.clearBubble();
       c.laughing = false;
@@ -626,9 +654,9 @@ export class GameScene extends Phaser.Scene {
     audio.applause(1);
     this.banner('LA REGIA HA DETTO SÌ!\nRientri come ospite', '#ffd166');
     const line = `Rientri come ospite per ${GUEST_TIME} secondi. Non puoi ridere né essere colpito: fai ridere più gente che puoi!`;
-    this.feed('🎤 Regia', line, 0xffd166, 4, 6000);
+    this.feed('Regia', line, 0xffd166, 4, 6000);
     audio.speak('La regia ha detto sì! Rientri come ospite. Fai ridere più gente che puoi!', 1, 1.1);
-    this.ticker(`🚪 ${me.def.name} rientra come ospite!`);
+    this.ticker(`${me.def.name} rientra come ospite!`);
   }
 
   // ------------------------------------------------------------ AI
@@ -687,7 +715,7 @@ export class GameScene extends Phaser.Scene {
 
   canTargetPlayer() {
     const me = this.player;
-    return this.elapsed > GRACE && !this.ui?.resist?.active && !me.laughing && me.alive && !me.isGuest && !this.frozen;
+    return this.elapsed > GRACE && !this.ui?.resist?.active && !this.ui?.delivery?.active && !me.laughing && me.alive && !me.isGuest && !this.frozen;
   }
 
   aiAttack(c: Contestant) {
@@ -711,15 +739,34 @@ export class GameScene extends Phaser.Scene {
     if (!target) return;
     const t = target;
     c.busy = true;
+    const abort = () => {
+      c.setAlert(false);
+      c.busy = false;
+      c.cooldown = 1.5;
+    };
+    if (t.isPlayer) {
+      // ti ha puntato: lo vedi arrivare e puoi scappare
+      c.setAlert(true);
+      if (this.nearPlayer(c, 9)) audio.uhoh();
+      if (dist(c.pos, t.pos) > 4) this.feed('Attenzione', `${c.short} ti ha puntato! Allontanati se non vuoi rischiare.`, 0xef476f, 2, 2500);
+    }
     this.approach(c, t, () => {
-      if (this.over || !c.alive || c.laughing) return;
-      if (!t.alive || t.hidden || t.isGuest || this.frozen || (t.isPlayer && !this.canTargetPlayer())) {
-        c.busy = false;
-        c.cooldown = 1.5;
-        return;
-      }
-      this.performGag(c, t, this.aiChooseGag(c, t));
-    });
+      if (this.over || !c.alive || c.laughing) return abort();
+      // piccola pausa prima di attaccare: è il momento per scappare
+      this.later(t.isPlayer ? 650 : 0, () => {
+        if (this.over || !c.alive || c.laughing) return abort();
+        if (!t.alive || t.hidden || t.isGuest || this.frozen || (t.isPlayer && !this.canTargetPlayer())) return abort();
+        if (t.isPlayer && manhattan(c.pos, t.pos) > REACH + 1) {
+          c.say(pick(['Ehi, dove scappi?', 'Torna qui!', 'Tanto ti prendo dopo.', 'Coniglio!']), 1600);
+          this.feed('Schivato', `Sei scappato da ${c.short}.`, 0x80ed99, 2, 2000);
+          abort();
+          c.cooldown = 4;
+          return;
+        }
+        c.setAlert(false);
+        this.performGag(c, t, this.aiChooseGag(c, t));
+      });
+    }, t.isPlayer ? 260 : 230);
   }
 
   aiChooseGag(c: Contestant, t: Contestant): Gag {
@@ -745,7 +792,7 @@ export class GameScene extends Phaser.Scene {
 
   playerReady() {
     const me = this.player;
-    return me.alive && !me.laughing && this.playerCd <= 0 && !this.playerPending && !this.over && !this.frozen;
+    return me.alive && !me.laughing && this.playerCd <= 0 && !this.playerPending && !this.over && !this.frozen && !this.ui?.resist?.active && !this.ui?.delivery?.active;
   }
 
   /** Premi un pulsante: se il bersaglio è lontano ci vai da solo, poi parte la gag. */
@@ -753,7 +800,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.playerReady()) return;
     audio.click();
     if (id === 'extra' && !this.player.holding && !this.gen.hasTormentone(this.player.def.id)) {
-      this.feed('Oggetti', 'Non hai oggetti: cammina sopra a uno di quelli per terra (🍌 🎺 🐔...) per raccoglierlo.', 0xffd166, 2, 3500);
+      this.feed('Oggetti', 'Non hai oggetti: cammina sopra a uno di quelli sparsi per terra per raccoglierlo.', 0xffd166, 2, 3500);
       return;
     }
     const t = this.currentTarget();
@@ -789,10 +836,37 @@ export class GameScene extends Phaser.Scene {
     } else gag = this.gen.tryTormentone(me.who, t.who);
     if (!gag) return;
     me.stop();
+    me.face(t);
     // da ospite le tue gag valgono un po' di più: sei la sorpresa della puntata
     if (me.isGuest) gag.power *= 1.25;
-    this.performGag(me, t, gag);
-    this.playerCd = 2.4;
+    const g = gag;
+    const delivery = this.ui?.delivery;
+    if (!delivery) {
+      this.performGag(me, t, g);
+      this.playerCd = 2.4;
+      return;
+    }
+    // tempo comico: prima la preparazione, poi tocchi al momento giusto
+    this.playerPending = true;
+    const setup = delivery.start(t.short, g.text, (r) => {
+      this.playerPending = false;
+      if (this.over || !me.alive || me.laughing || !t.alive || t.hidden) return;
+      // combo: insistere sullo stesso bersaglio paga
+      if (this.comboTarget === t && this.elapsed - this.comboT < 10) this.comboN = Math.min(4, this.comboN + 1);
+      else this.comboN = 1;
+      this.comboTarget = t;
+      this.comboT = this.elapsed;
+      const combo = 1 + 0.2 * (this.comboN - 1);
+      g.power *= r.mult * combo;
+      if (r.perfect) audio.rimshot();
+      else if (r.mult < 1) audio.cricket();
+      this.floatText(me, r.label, r.mult >= 1.2 ? '#80ed99' : r.mult >= 1 ? '#ffffff' : '#ff8fa3', -10);
+      if (this.comboN >= 2) this.floatText(t, `INCALZA x${combo.toFixed(1)}`, '#56cfe1', -48);
+      this.performGag(me, t, g);
+      this.playerCd = 1.6;
+      if (g.power >= 30) this.later(700, () => audio.laughTrack(Math.min(1, g.power / 50)));
+    });
+    me.say(setup ? `${setup} ...` : '...', 4000);
   }
 
   // ------------------------------------------------------------ scripted scenes
@@ -806,7 +880,7 @@ export class GameScene extends Phaser.Scene {
     A.busy = true;
     B.busy = true;
     this.sceneUse.set(sc.title, (this.sceneUse.get(sc.title) ?? 0) + 1);
-    this.ticker(`🎭 Scena "${sc.title}" in ${this.where(A)}: ${A.short} e ${B.short}`);
+    this.ticker(`Scena "${sc.title}" in ${this.where(A)}: ${A.short} e ${B.short}`);
     const abort = () => {
       if (!A.laughing) A.busy = false;
       if (!B.laughing) B.busy = false;
@@ -829,8 +903,8 @@ export class GameScene extends Phaser.Scene {
         const near = this.nearPlayer(A, 5);
         if (near) {
           who.say(text, dur);
-          this.feed(`🎭 ${who.short}`, text.replace(/\*/g, ''), STYLE_COLOR[sc.style], 2, dur);
-        } else this.popIcon(who, '🎭');
+          this.feed(who.short, text.replace(/\*/g, ''), STYLE_COLOR[sc.style], 2, dur);
+        } else this.popIcon(who, 'ic-scene');
         i++;
         if (i < sc.lines.length) {
           this.later(dur * 0.85 + 150, next);
@@ -888,18 +962,18 @@ export class GameScene extends Phaser.Scene {
       const b = this.gen.battuta(returning.def.style, { id: def.id, short: gname }, null);
       gline = `Sono tornato! ${b.text}`;
       gstyle = returning.def.style;
-      this.banner(`🎬 Rientra ${gname}!`, '#ffd166');
-      this.ticker(`🚪 ${gname}, già eliminato, rientra come ospite!`);
+      this.banner(`Rientra ${gname}!`, '#ffd166');
+      this.ticker(`${gname}, già eliminato, rientra come ospite!`);
     } else {
       def.name = g.name;
-      this.banner('🎬 Ospite a sorpresa!', '#ffd166');
-      this.ticker(`🚪 Entra ${g.name}!`);
+      this.banner('Ospite a sorpresa!', '#ffd166');
+      this.ticker(`Entra ${g.name}!`);
     }
     audio.fanfare();
     const guest = new Contestant(this, def, false, DOOR.tx, DOOR.ty);
     guest.isGuest = true;
     guest.sprite.disableInteractive();
-    guest.label.setText(`⭐ ${gname}`).setColor('#ffd166');
+    guest.label.setText(gname).setColor('#ffd166');
     guest.customShort = gname;
     guest.container.setAlpha(0);
     this.tweens.add({ targets: guest.container, alpha: 1, duration: 300 });
@@ -909,7 +983,7 @@ export class GameScene extends Phaser.Scene {
     guest.walk(path, 120, () => {
       const dur = clamp(1500 + gline.length * 40, 2800, 6000);
       guest.say(gline, dur, 0xfff3c4);
-      this.feed(`⭐ ${gname}`, gline.replace(/\*/g, ''), 0xffd166, 3, dur);
+      this.feed(gname, gline.replace(/\*/g, ''), 0xffd166, 3, dur);
       this.later(Math.min(2000, dur * 0.55), () => {
         if (this.over) return;
         const gag = this.gen.custom(gline, `guest:${gname}`, gstyle, 'evento', guest.who, null);
@@ -927,7 +1001,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   evBlackout() {
-    this.banner('🎬 Blackout!', '#56cfe1');
+    this.banner('Blackout!', '#56cfe1');
     audio.whoosh();
     this.feed('Regia', 'Si spengono le luci... nel buio succede di tutto.', 0x56cfe1, 2, 3500);
     this.tweens.add({ targets: this.dark, alpha: 0.88, duration: 250 });
@@ -971,11 +1045,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   evBox() {
-    this.banner('🎬 Scatola misteriosa!', '#ff70a6');
+    this.banner('Scatola misteriosa!', '#ff70a6');
     audio.fanfare();
     const free = this.allFree().filter((p) => manhattan(p, this.player.pos) >= 3 && manhattan(p, this.player.pos) <= 7);
     const spot = free.length ? pick(free) : pick(this.allFree());
-    this.feed('Regia', `È comparsa una 🎁 scatola misteriosa in ${areaOf(spot.tx).name}! Chi la prende ha una gag fortissima.`, 0xff70a6, 2, 4500);
+    this.feed('Regia', `È comparsa una scatola misteriosa in ${areaOf(spot.tx).name}! Chi la prende ha una gag fortissima.`, 0xff70a6, 2, 4500);
     this.spawnProp(J.MYSTERY_BOX, spot);
   }
 
@@ -985,9 +1059,9 @@ export class GameScene extends Phaser.Scene {
     const c = pick(cands);
     const cost = pick(J.COSTUMES);
     c.busy = true;
-    this.banner('🎬 Travestimento!', '#b388eb');
+    this.banner('Travestimento!', '#b388eb');
     audio.whoosh();
-    this.ticker(`🚪 ${c.short} esce dalla stanza... cosa starà tramando?`);
+    this.ticker(`${c.short} esce dalla stanza... cosa starà tramando?`);
     const path = this.grid.path(c.pos, DOOR) ?? [];
     c.walk(path, 130, () => {
       c.hidden = true;
@@ -1003,7 +1077,7 @@ export class GameScene extends Phaser.Scene {
           const text = `*${c.short} rientra vestito da ${cost.what}*: ${cost.line}`;
           const dur = clamp(1500 + text.length * 38, 2800, 6000);
           c.say(text, dur);
-          this.feed(`🎭 ${c.short}`, text.replace(/\*/g, ''), 0xb388eb, 3, dur);
+          this.feed(c.short, text.replace(/\*/g, ''), 0xb388eb, 3, dur);
           this.later(Math.min(2000, dur * 0.55), () => {
             if (this.over || !c.alive) return;
             const gag = this.gen.custom(text, `cost:${cost.what}`, 'imitatore', 'evento', c.who, null, 30);
@@ -1033,14 +1107,13 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: t, y: y - 28, alpha: 0, duration: 1300, ease: 'Cubic.Out', onComplete: () => t.destroy() });
   }
 
-  popIcon(c: Contestant, icon: string) {
+  popIcon(c: Contestant, key: string) {
     const t = this.add
-      .text(c.container.x + 14, c.container.y - c.sprite.displayHeight - 8, icon, { fontSize: '18px' })
+      .image(c.container.x + 16, c.container.y - c.sprite.displayHeight - 8, key)
       .setOrigin(0.5)
       .setDepth(24000)
-      .setResolution(3)
-      .setScale(0.4);
-    this.tweens.add({ targets: t, scale: 1, duration: 180, ease: 'Back.Out' });
+      .setScale(0.2);
+    this.tweens.add({ targets: t, scale: 0.5, duration: 180, ease: 'Back.Out' });
     this.tweens.add({ targets: t, alpha: 0, delay: 1800, duration: 300, onComplete: () => t.destroy() });
   }
 
@@ -1053,6 +1126,13 @@ export class GameScene extends Phaser.Scene {
     this.gen.now = this.elapsed;
     this.playerCd = Math.max(0, this.playerCd - dt);
     audio.tension = this.player.isGuest ? 0.3 : clamp(this.player.meter / 100, 0, 1);
+    if (!this.player.isGuest && this.player.alive && this.player.meter > 70) {
+      this.heartT -= dt;
+      if (this.heartT <= 0) {
+        audio.heartbeat();
+        this.heartT = 0.85 - (this.player.meter - 70) / 100;
+      }
+    }
 
     for (const c of this.alive(true)) {
       if (!c.laughing) c.meter = Math.max(0, c.meter - 1.1 * c.temper.decay * dt);
@@ -1071,7 +1151,7 @@ export class GameScene extends Phaser.Scene {
       this.guestLeft -= dt;
       if (this.guestLeft <= 0) {
         this.player.alive = false;
-        this.banner('Tempo scaduto!\nGrazie ospite 👋', '#ffd166');
+        this.banner('Tempo scaduto!\nGrazie, ospite', '#ffd166');
         audio.applause(1.5);
         this.later(1800, () => this.endGame());
       }

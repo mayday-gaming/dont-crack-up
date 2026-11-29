@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { type CharacterDef, STYLE_COLOR, TEMPER } from '../data/characters';
 import type { PropDef } from '../data/jokes';
 import { makeCharTexture } from '../render/charTexture';
+import { propKey } from '../render/icons';
 import { toScreen, type Pt } from '../systems/iso';
 import { FONT } from '../layout';
 
@@ -14,8 +15,13 @@ export class Contestant {
   ring: Phaser.GameObjects.Ellipse;
   label: Phaser.GameObjects.Text;
   bar: Phaser.GameObjects.Graphics;
-  holdIcon: Phaser.GameObjects.Text;
-  tellIcon: Phaser.GameObjects.Text;
+  holdIcon: Phaser.GameObjects.Image;
+  blush: Phaser.GameObjects.Graphics;
+  sweat: Phaser.GameObjects.Image;
+  alert: Phaser.GameObjects.Image;
+  /** posizione della faccia nel container (per rossore, lacrime...) */
+  faceX = 0;
+  faceY = -40;
   marker?: Phaser.GameObjects.Triangle;
   bubble?: Phaser.GameObjects.Container;
   bubbleTimer?: Phaser.Time.TimerEvent;
@@ -50,7 +56,7 @@ export class Contestant {
     this.def = def;
     this.isPlayer = isPlayer;
     this.texKey = `ch-${def.id}`;
-    makeCharTexture(scene, `${this.texKey}-flat`, def.look, 'flat');
+    const a = makeCharTexture(scene, `${this.texKey}-flat`, def.look, 'flat');
     makeCharTexture(scene, `${this.texKey}-smile`, def.look, 'smile');
     makeCharTexture(scene, `${this.texKey}-laugh`, def.look, 'laugh');
 
@@ -62,6 +68,11 @@ export class Contestant {
     this.sprite.setData('contestant', this);
 
     const top = -this.sprite.displayHeight - 4;
+    // da coordinate della texture (48×84 logici) a coordinate del container
+    const sx = 0.9;
+    const sy = 0.9 * def.look.height;
+    this.faceX = (a.fx - 24) * sx;
+    this.faceY = 2 + (a.fy - 84) * sy;
     this.label = scene.add
       .text(0, top - 10, isPlayer ? 'TU' : def.name.split(' ')[0], {
         fontFamily: FONT,
@@ -75,10 +86,29 @@ export class Contestant {
       .setResolution(2);
     this.bar = scene.add.graphics();
     this.bar.y = top - 6;
-    this.holdIcon = scene.add.text(16, -40, '', { fontSize: '16px' }).setOrigin(0.5).setResolution(2);
-    this.tellIcon = scene.add.text(-18, top + 12, '', { fontSize: '14px' }).setOrigin(0.5).setResolution(2);
+    this.holdIcon = scene.add.image(19, -26, '__DEFAULT').setScale(0.42).setVisible(false);
+    // reazioni visibili: rossore, sudore, segnale d'attacco
+    this.blush = scene.add.graphics();
+    this.blush.fillStyle(0xff5d8f, 0.55);
+    this.blush.fillEllipse(this.faceX - 8, this.faceY + 4, 7, 4);
+    this.blush.fillEllipse(this.faceX + 8, this.faceY + 4, 7, 4);
+    this.blush.setVisible(false);
+    this.sweat = scene.add.image(this.faceX + 13, this.faceY - 8, 'ic-sweat').setScale(0.5).setVisible(false);
+    this.alert = scene.add.image(0, top - 30, 'ic-alert').setScale(0.55).setVisible(false);
+    scene.tweens.add({ targets: this.alert, y: top - 35, yoyo: true, repeat: -1, duration: 260 });
+    scene.tweens.add({ targets: this.sweat, y: this.faceY - 4, yoyo: true, repeat: -1, duration: 420 });
 
-    const parts: Phaser.GameObjects.GameObject[] = [shadow, this.ring, this.sprite, this.label, this.bar, this.holdIcon, this.tellIcon];
+    const parts: Phaser.GameObjects.GameObject[] = [
+      shadow,
+      this.ring,
+      this.sprite,
+      this.blush,
+      this.sweat,
+      this.label,
+      this.bar,
+      this.holdIcon,
+      this.alert,
+    ];
     if (isPlayer) {
       this.marker = scene.add.triangle(0, top - 26, 0, 0, 12, 0, 6, 9, 0x00e5ff);
       parts.push(this.marker);
@@ -237,14 +267,39 @@ export class Contestant {
 
   refresh() {
     this.drawBar();
-    this.holdIcon.setText(this.holding ? this.holding.icon : '');
-    if (this.laughing) return;
-    if (this.meter > 72) {
-      this.setMood('smile');
-      this.tellIcon.setText('😬');
-    } else {
-      this.setMood('flat');
-      this.tellIcon.setText('');
+    if (this.holding) this.holdIcon.setTexture(propKey(this.holding.id)).setVisible(true);
+    else this.holdIcon.setVisible(false);
+    if (this.laughing) {
+      this.blush.setVisible(true);
+      this.sweat.setVisible(false);
+      return;
+    }
+    // tre stadi: serio, trattiene (guance rosse), sta per crollare (sudore e sorriso)
+    this.blush.setVisible(this.meter > 45);
+    this.sweat.setVisible(this.meter > 72);
+    this.setMood(this.meter > 72 ? 'smile' : 'flat');
+  }
+
+  setAlert(on: boolean) {
+    this.alert.setVisible(on);
+  }
+
+  /** Lacrime che schizzano mentre ride. */
+  tears() {
+    for (let i = 0; i < 6; i++) {
+      const side = i % 2 ? 1 : -1;
+      const t = this.scene.add.image(this.faceX + side * 6, this.faceY, 'ic-tear').setScale(0.55);
+      this.container.add(t);
+      this.scene.tweens.add({
+        targets: t,
+        x: this.faceX + side * (14 + Math.random() * 10),
+        y: this.faceY + 10 + Math.random() * 14,
+        alpha: 0,
+        delay: i * 180,
+        duration: 650,
+        ease: 'Quad.In',
+        onComplete: () => t.destroy(),
+      });
     }
   }
 

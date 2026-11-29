@@ -144,58 +144,57 @@ export const IMITATIONS: { who: string; line: string }[] = [
 export interface PropDef {
   id: string;
   name: string;
-  icon: string;
   style: Style;
   lines: string[];
   special?: boolean;
 }
 
 export const PROPS: PropDef[] = [
-  { id: 'banana', name: 'banana', icon: '🍌', style: 'fisico', lines: [
+  { id: 'banana', name: 'banana', style: 'fisico', lines: [
     '*{A} usa la banana come telefono*: «Pronto? Sì, è per te, {T}.»',
     '*{A} sbuccia la banana lentissimo, poi la rimette dentro la buccia*',
   ] },
-  { id: 'trombetta', name: 'trombetta', icon: '🎺', style: 'musicale', lines: [
+  { id: 'trombetta', name: 'trombetta', style: 'musicale', lines: [
     '*{A} suona la trombetta ogni volta che {T} sbatte le palpebre*',
     '*{A} attacca una marcia trionfale con la trombetta... tutta stonata*',
   ] },
-  { id: 'gallina', name: 'gallina di gomma', icon: '🐔', style: 'demenziale', lines: [
+  { id: 'gallina', name: 'gallina di gomma', style: 'demenziale', lines: [
     '*{A} strizza la gallina di gomma, che lancia un urlo disumano*',
     '*{A} intervista la gallina*: «Signora, cosa pensa di {T}?» *SQUEEEAK*',
   ] },
-  { id: 'baffi', name: 'baffi finti', icon: '🥸', style: 'imitatore', lines: [
+  { id: 'baffi', name: 'baffi finti', style: 'imitatore', lines: [
     '*{A} si mette i baffi finti e fa il detective*: «{T}, lei è in arresto per eccesso di serietà.»',
     '*{A} si attacca i baffi finti al posto delle sopracciglia*',
   ] },
-  { id: 'parrucca', name: 'parrucca', icon: '💇', style: 'imitatore', lines: [
+  { id: 'parrucca', name: 'parrucca', style: 'imitatore', lines: [
     '*{A} indossa la parrucca e diventa una diva anni \'60*: «Darling, sei incantevole... per essere {T}.»',
     '*{A} mette la parrucca al contrario e fa finta di niente*',
   ] },
-  { id: 'palloncino', name: 'palloncino', icon: '🎈', style: 'surreale', lines: [
+  { id: 'palloncino', name: 'palloncino', style: 'surreale', lines: [
     '*{A} litiga con il palloncino e alla fine gli dà ragione*',
     '*{A} respira l\'elio del palloncino*: «Sono una persona molto seria.» *(voce da topolino)*',
   ] },
-  { id: 'carta', name: 'rotolo di carta', icon: '🧻', style: 'fisico', lines: [
+  { id: 'carta', name: 'rotolo di carta', style: 'fisico', lines: [
     '*{A} si avvolge nel rotolo di carta e diventa una mummia offesa*',
     '*{A} srotola la carta come una pergamena*: «Editto reale: {T} deve ridere entro stasera.»',
   ] },
-  { id: 'spaghetti', name: 'spaghetti', icon: '🍝', style: 'romanesco', lines: [
+  { id: 'spaghetti', name: 'spaghetti', style: 'romanesco', lines: [
     '*{A} spezza gli spaghetti a metà davanti a tutti*... *un brivido percorre la stanza*',
     '*{A} si mette gli spaghetti in testa*: «Aò, sto bene così? Me dona?»',
   ] },
-  { id: 'occhiali', name: 'occhialoni', icon: '👓', style: 'cinico', lines: [
+  { id: 'occhiali', name: 'occhialoni', style: 'cinico', lines: [
     '*{A} indossa gli occhialoni e studia {T} come un reperto archeologico*',
     '*{A} guarda il pavimento con gli occhialoni*: «Interessante. Un pavimento.»',
   ] },
-  { id: 'pentola', name: 'pentola', icon: '🍲', style: 'musicale', lines: [
+  { id: 'pentola', name: 'pentola', style: 'musicale', lines: [
     '*{A} si mette la pentola in testa*: «Elmo da cavaliere. Chi mi sfida?»',
     '*{A} suona la pentola come una batteria e urla*: «Grazie Frosinone!»',
   ] },
-  { id: 'ananas', name: 'ananas', icon: '🍍', style: 'surreale', lines: [
+  { id: 'ananas', name: 'ananas', style: 'surreale', lines: [
     '*{A} presenta l\'ananas come il suo avvocato*: «Il mio cliente non ha niente da dire.»',
     '*{A} culla l\'ananas come un neonato e gli canta la ninna nanna*',
   ] },
-  { id: 'papera', name: 'papera di gomma', icon: '🦆', style: 'demenziale', lines: [
+  { id: 'papera', name: 'papera di gomma', style: 'demenziale', lines: [
     '*{A} doppia la papera di gomma*: «Quack. Cioè, buonasera a tutti.»',
     '*{A} mette la papera sulla testa di {T} e la saluta come una vecchia amica*',
   ] },
@@ -204,7 +203,7 @@ export const PROPS: PropDef[] = [
 export const MYSTERY_BOX: PropDef = {
   id: 'mistero',
   name: 'scatola misteriosa',
-  icon: '🎁',
+ 
   style: 'surreale',
   special: true,
   lines: [
