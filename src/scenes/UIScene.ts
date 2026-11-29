@@ -1,22 +1,41 @@
 import Phaser from 'phaser';
 import { audio } from '../audio/audio';
-import { areaOf } from '../systems/iso';
-import { SPECIES_LABEL, STYLE_COLOR, STYLE_LABEL } from '../data/characters';
+import { SPECIES_LABEL, type Style, STYLE_COLOR, STYLE_LABEL, TEMPER } from '../data/characters';
+import type { Contestant } from '../entities/Contestant';
 import { FONT, FONT_BOLD, H, hiDpi, PANEL_Y, TOP, W } from '../layout';
-import type { ActionId } from '../ui/events';
+import { areaOf } from '../systems/iso';
 import { Delivery } from '../ui/Delivery';
+import type { ActionId } from '../ui/events';
+import { LastChance } from '../ui/LastChance';
 import { Resist } from '../ui/Resist';
+import { Stare } from '../ui/Stare';
 import type { GameScene } from './GameScene';
 
 interface Btn {
   id: ActionId;
+  w: number;
   cont: Phaser.GameObjects.Container;
   bg: Phaser.GameObjects.Rectangle;
+  accent: Phaser.GameObjects.Rectangle;
   label: Phaser.GameObjects.Text;
   sub: Phaser.GameObjects.Text;
+  badge: Phaser.GameObjects.Text;
+  cool: Phaser.GameObjects.Rectangle;
 }
 
-const BTN_H = 72;
+const BTN_H = 66;
+const C = {
+  panel: 0x17111f,
+  card: 0x221a2e,
+  line: 0x3a2e4d,
+  dim: '#9a8fae',
+  text: '#ffffff',
+  gold: '#ffd166',
+  cyan: '#7ff6ff',
+};
+
+const meterColor = (v: number) => (v < 0.45 ? 0x80ed99 : v < 0.72 ? 0xffd166 : 0xef476f);
+const stageName = (m: number) => (m >= 72 ? 'sta per crollare' : m >= 45 ? 'trattiene' : 'serio');
 
 /** Tutta l'interfaccia, sopra la stanza: non zooma e non scorre. */
 export class UIScene extends Phaser.Scene {
@@ -24,22 +43,40 @@ export class UIScene extends Phaser.Scene {
   ready = false;
   resist!: Resist;
   delivery!: Delivery;
+  stare!: Stare;
+  lastChance!: LastChance;
   private vignette!: Phaser.GameObjects.Graphics;
+  // barra in alto
   private nameT!: Phaser.GameObjects.Text;
+  private areaT!: Phaser.GameObjects.Text;
   private bar!: Phaser.GameObjects.Graphics;
+  private face!: Phaser.GameObjects.Graphics;
+  private faceStage = -1;
+  private stageT!: Phaser.GameObjects.Text;
   private countT!: Phaser.GameObjects.Text;
   private timeT!: Phaser.GameObjects.Text;
+  private soundT!: Phaser.GameObjects.Text;
+  // pannello
+  private feedChip!: Phaser.GameObjects.Rectangle;
   private feedWho!: Phaser.GameObjects.Text;
   private feedText!: Phaser.GameObjects.Text;
   private ticker!: Phaser.GameObjects.Text;
-  private target!: Phaser.GameObjects.Text;
+  private tCard!: Phaser.GameObjects.Container;
+  private tPortrait!: Phaser.GameObjects.Image;
+  private tName!: Phaser.GameObjects.Text;
+  private tInfo!: Phaser.GameObjects.Text;
+  private tBar!: Phaser.GameObjects.Graphics;
+  private tStage!: Phaser.GameObjects.Text;
+  private tWeak!: Phaser.GameObjects.Text;
+  private tImm!: Phaser.GameObjects.Text;
+  private tEmpty!: Phaser.GameObjects.Text;
+  private tId = '';
   private banner!: Phaser.GameObjects.Text;
   private buttons: Btn[] = [];
   private feedPrio = 0;
   private feedUntil = 0;
   private tut?: Phaser.GameObjects.Container;
   private outPanel?: Phaser.GameObjects.Container;
-  private soundT!: Phaser.GameObjects.Text;
 
   constructor() {
     super('ui');
@@ -51,64 +88,18 @@ export class UIScene extends Phaser.Scene {
     this.buttons = [];
     this.feedPrio = 0;
     this.feedUntil = 0;
+    this.faceStage = -1;
+    this.tId = '';
     this.gs = this.scene.get('game') as GameScene;
 
-    // --- barra in alto
-    this.add.rectangle(0, 0, W, TOP, 0x120e18).setOrigin(0);
-    this.add.rectangle(0, TOP - 2, W, 2, 0x3a2e4d).setOrigin(0);
-    this.nameT = this.txt(14, 8, '', 14, '#7ff6ff', true);
-    this.bar = this.add.graphics();
-    this.countT = this.txt(W - 14, 8, '', 16, '#ffffff', true).setOrigin(1, 0);
-    this.timeT = this.txt(W - 14, 34, '', 14, '#aaaaaa').setOrigin(1, 0);
-    const help = this.add.circle(W - 212, 32, 19, 0x3a2e4d).setStrokeStyle(2, 0xffd166).setInteractive({ useHandCursor: true });
-    this.txt(W - 212, 32, '?', 20, '#ffd166', true).setOrigin(0.5);
-    help.on('pointerdown', () => this.showTutorial());
-    const snd = this.add.rectangle(W - 150, 32, 70, 34, 0x3a2e4d).setStrokeStyle(2, 0x56cfe1).setInteractive({ useHandCursor: true });
-    this.soundT = this.txt(W - 150, 32, '', 12, '#ffffff', true).setOrigin(0.5);
-    const sndLabel = () => this.soundT.setText(['AUDIO', 'MUSICA', 'MUTO'][audio.mode]);
-    sndLabel();
-    snd.on('pointerdown', () => {
-      audio.unlock();
-      const m = audio.cycleMode();
-      sndLabel();
-      audio.click();
-      this.gs.feed('Audio', ['Audio completo: musica, effetti e voce.', 'Musica ed effetti, senza voce.', 'Audio spento.'][m], 0x56cfe1, 1, 2000);
-    });
-    // qualsiasi tocco sblocca l'audio (richiesto dai browser)
-    this.input.on('pointerdown', () => audio.unlock());
-
-    // --- pannello in basso
-    this.add.rectangle(0, PANEL_Y, W, H - PANEL_Y, 0x1a1325).setOrigin(0);
-    this.add.rectangle(0, PANEL_Y, W, 2, 0x3a2e4d).setOrigin(0);
-    this.feedWho = this.txt(16, PANEL_Y + 10, '', 15, '#ffd166', true);
-    this.feedText = this.txt(16, PANEL_Y + 32, '', 18, '#ffffff').setWordWrapWidth(W - 32).setLineSpacing(3).setMaxLines(4);
-    this.ticker = this.txt(16, PANEL_Y + 136, '', 14, '#bbbbbb').setWordWrapWidth(W - 32);
-    this.target = this.txt(16, PANEL_Y + 158, '', 15, '#ffffff').setWordWrapWidth(W - 32);
-
-    const ids: ActionId[] = ['s0', 's1', 's2', 'faccia', 'imitazione', 'extra'];
-    const bw = (W - 32 - 16) / 3;
-    ids.forEach((id, i) => {
-      const col = i % 3;
-      const row = Math.floor(i / 3);
-      const x = 16 + bw / 2 + col * (bw + 8);
-      const y = H - 16 - BTN_H / 2 - (1 - row) * (BTN_H + 8);
-      const bg = this.add.rectangle(0, 0, bw, BTN_H, 0x2b2238).setStrokeStyle(2, 0xffffff);
-      bg.setInteractive({ useHandCursor: true });
-      const label = this.txt(0, -9, '', 17, '#ffffff', true).setOrigin(0.5).setAlign('center');
-      const sub = this.txt(0, 17, '', 12, '#dddddd').setOrigin(0.5);
-      const cont = this.add.container(x, y, [bg, label, sub]);
-      bg.on('pointerdown', () => {
-        this.tweens.add({ targets: cont, scale: 0.93, yoyo: true, duration: 70 });
-        this.gs.playerAct(id);
-      });
-      this.buttons.push({ id, cont, bg, label, sub });
-    });
+    this.buildTopBar();
+    this.buildPanel();
 
     this.banner = this.add
       .text(W / 2, TOP + 70, '', {
         fontFamily: FONT_BOLD,
         fontSize: '28px',
-        color: '#ffd166',
+        color: C.gold,
         stroke: '#000000',
         strokeThickness: 7,
         align: 'center',
@@ -121,7 +112,8 @@ export class UIScene extends Phaser.Scene {
 
     this.resist = new Resist(this);
     this.delivery = new Delivery(this);
-    // bordo rosso quando ti provocano o stai per ridere
+    this.stare = new Stare(this);
+    this.lastChance = new LastChance(this);
     this.vignette = this.add.graphics().setDepth(25000).setAlpha(0);
     for (let i = 0; i < 14; i++) {
       this.vignette.lineStyle(4, 0xef476f, 0.5 * (1 - i / 14));
@@ -131,7 +123,7 @@ export class UIScene extends Phaser.Scene {
 
     let seen = false;
     try {
-      seen = localStorage.getItem('fs-tut') === '1';
+      seen = localStorage.getItem('fs-tut2') === '1';
     } catch {
       /* niente */
     }
@@ -139,39 +131,124 @@ export class UIScene extends Phaser.Scene {
   }
 
   private txt(x: number, y: number, s: string, size: number, color: string, bold = false) {
-    return this.add
-      .text(x, y, s, { fontFamily: bold ? FONT_BOLD : FONT, fontSize: `${size}px`, color })
-      .setResolution(2);
+    return this.add.text(x, y, s, { fontFamily: bold ? FONT_BOLD : FONT, fontSize: `${size}px`, color }).setResolution(2);
   }
+
+  // ------------------------------------------------------------ costruzione
+
+  private buildTopBar() {
+    this.add.rectangle(0, 0, W, TOP, 0x0f0b15).setOrigin(0);
+    this.add.rectangle(0, TOP - 2, W, 2, C.line).setOrigin(0);
+    this.face = this.add.graphics();
+    this.nameT = this.txt(58, 7, '', 14, C.cyan, true);
+    this.areaT = this.txt(58, 7, '', 12, C.dim);
+    this.bar = this.add.graphics();
+    this.stageT = this.txt(58 + 92, 42, '', 11, C.text, true).setOrigin(0.5);
+    this.countT = this.txt(W - 12, 8, '', 15, C.text, true).setOrigin(1, 0);
+    this.timeT = this.txt(W - 12, 32, '', 13, C.dim).setOrigin(1, 0);
+
+    const help = this.add.circle(W - 176, 32, 17, 0x2b2238).setStrokeStyle(2, 0xffd166).setInteractive({ useHandCursor: true });
+    this.txt(W - 176, 32, '?', 18, C.gold, true).setOrigin(0.5);
+    help.on('pointerdown', () => this.showTutorial());
+    const snd = this.add.rectangle(W - 122, 32, 64, 30, 0x2b2238).setStrokeStyle(2, 0x56cfe1).setInteractive({ useHandCursor: true });
+    this.soundT = this.txt(W - 122, 32, '', 11, C.text, true).setOrigin(0.5);
+    const sndLabel = () => this.soundT.setText(['AUDIO', 'MUSICA', 'MUTO'][audio.mode]);
+    sndLabel();
+    snd.on('pointerdown', () => {
+      audio.unlock();
+      const m = audio.cycleMode();
+      sndLabel();
+      audio.click();
+      this.gs.feed('Audio', ['Audio completo: musica, effetti e voce.', 'Musica ed effetti, senza voce.', 'Audio spento.'][m], 0x56cfe1, 1, 2000);
+    });
+    this.input.on('pointerdown', () => audio.unlock());
+  }
+
+  private buildPanel() {
+    this.add.rectangle(0, PANEL_Y, W, H - PANEL_Y, C.panel).setOrigin(0);
+    this.add.rectangle(0, PANEL_Y, W, 2, C.line).setOrigin(0);
+
+    // sottotitoli: chi parla in un'etichetta colorata, poi il testo
+    this.feedChip = this.add.rectangle(12, PANEL_Y + 10, 10, 22, 0xffd166).setOrigin(0);
+    this.feedWho = this.txt(20, PANEL_Y + 13, '', 13, '#120e18', true);
+    this.feedText = this.txt(12, PANEL_Y + 38, '', 17, C.text).setWordWrapWidth(W - 24).setLineSpacing(2).setMaxLines(3);
+    this.ticker = this.txt(12, PANEL_Y + 112, '', 12, C.dim).setWordWrapWidth(W - 24).setMaxLines(1);
+
+    // scheda del bersaglio
+    const cy = PANEL_Y + 134;
+    const card = this.add.rectangle(0, 0, W - 24, 70, C.card).setOrigin(0).setStrokeStyle(1, C.line);
+    const ring = this.add.circle(36, 35, 27, 0x120e18).setStrokeStyle(2, 0xffd166);
+    this.tPortrait = this.add.image(36, 46, '__DEFAULT').setScale(0.42);
+    const mask = this.make.graphics({ x: 0, y: 0 }, false);
+    mask.fillCircle(12 + 36, cy + 35, 26);
+    this.tPortrait.setMask(mask.createGeometryMask());
+    this.tName = this.txt(72, 8, '', 15, C.text, true);
+    this.tInfo = this.txt(72, 28, '', 11, C.dim).setWordWrapWidth(220).setMaxLines(1);
+    this.tBar = this.add.graphics();
+    this.tStage = this.txt(W - 36, 8, '', 11, C.gold, true).setOrigin(1, 0);
+    this.tWeak = this.txt(72, 50, '', 11, C.text, true);
+    this.tImm = this.txt(250, 50, '', 11, C.text, true);
+    this.tEmpty = this.txt((W - 24) / 2, 35, '', 14, C.dim).setOrigin(0.5);
+    this.tCard = this.add.container(12, cy, [card, ring, this.tPortrait, this.tName, this.tInfo, this.tBar, this.tStage, this.tWeak, this.tImm, this.tEmpty]);
+
+    // pulsanti: 3 stili di battuta sopra, 4 azioni sotto
+    const rows: ActionId[][] = [
+      ['s0', 's1', 's2'],
+      ['faccia', 'imitazione', 'sguardo', 'extra'],
+    ];
+    rows.forEach((row, r) => {
+      const gap = 8;
+      const bw = (W - 24 - gap * (row.length - 1)) / row.length;
+      row.forEach((id, i) => {
+        const x = 12 + bw / 2 + i * (bw + gap);
+        const y = H - 12 - BTN_H / 2 - (1 - r) * (BTN_H + 8);
+        const bg = this.add.rectangle(0, 0, bw, BTN_H, 0x2b2238).setStrokeStyle(2, 0xffffff);
+        bg.setInteractive({ useHandCursor: true });
+        const accent = this.add.rectangle(-bw / 2, 0, 5, BTN_H, 0xffffff).setOrigin(0, 0.5);
+        const label = this.txt(0, -8, '', r === 0 ? 16 : 15, C.text, true).setOrigin(0.5).setAlign('center');
+        const sub = this.txt(0, 15, '', 11, '#d6cfe4').setOrigin(0.5);
+        const badge = this.txt(bw / 2 - 4, -BTN_H / 2 + 3, '', 9, '#120e18', true).setOrigin(1, 0).setPadding(4, 2, 4, 2);
+        const cool = this.add.rectangle(-bw / 2, 0, bw, BTN_H, 0x000000, 0.5).setOrigin(0, 0.5).setVisible(false);
+        const cont = this.add.container(x, y, [bg, accent, label, sub, cool, badge]);
+        bg.on('pointerdown', () => {
+          this.tweens.add({ targets: cont, scale: 0.94, yoyo: true, duration: 70 });
+          this.gs.playerAct(id);
+        });
+        this.buttons.push({ id, w: bw, cont, bg, accent, label, sub, badge, cool });
+      });
+    });
+  }
+
+  // ------------------------------------------------------------ tutorial
 
   showTutorial() {
     if (this.tut) return;
     this.gs.scene.pause();
-    const bg = this.add.rectangle(0, 0, W, H, 0x0c0912, 0.96).setOrigin(0).setInteractive();
-    const title = this.txt(W / 2, 70, 'Come si gioca', 34, '#ffd166', true).setOrigin(0.5);
+    const bg = this.add.rectangle(0, 0, W, H, 0x0c0912, 0.97).setOrigin(0).setInteractive();
+    const title = this.txt(W / 2, 56, 'Come si gioca', 32, C.gold, true).setOrigin(0.5);
     const steps = [
-      ['1', 'Tocca il pavimento per muoverti tra Salotto, Cucina e Sala giochi. Tocca divani, sedie e pouf per sederti; armadio, frigo, pianoforte e jukebox per usarli.'],
-      ['2', 'Premi un pulsante in basso per attaccare il concorrente più vicino (o quello che hai toccato).'],
-      ['3', 'Tempo comico: dici la preparazione, poi tocca quando i due cerchi combaciano. Insisti sullo stesso bersaglio per la combo.'],
-      ['4', 'Chi ti punta ha un punto esclamativo rosso: puoi scappare. Se ti prende, ascolta la battuta e supera la prova per non ridere.'],
-      ['5', 'Chi ride viene beccato dai conduttori: alla prima ammonizione, alla seconda è fuori. Da eliminato puoi rientrare come ospite.'],
+      ['Muoviti', 'Tocca il pavimento. Tocca divani e pouf per sederti, armadio, frigo, pianoforte e jukebox per usarli.'],
+      ['Fai ridere', 'Premi un pulsante: vai dal bersaglio e attacchi. Il verde "PUNTO DEBOLE" ti dice lo stile giusto.'],
+      ['Tempo comico', 'Dopo la preparazione, tocca quando i cerchi combaciano. Insisti sullo stesso bersaglio per la combo.'],
+      ['Sguardo', 'Sfida di sguardi: tocca a ogni battito. Se sei preciso cede lui, se sbagli rischi tu.'],
+      ['Resisti', 'Chi ti punta ha un punto esclamativo rosso: scappa o supera la prova. Se stai per ridere, tocca all\'impazzata.'],
+      ['Regole', 'Prima risata: cartellino giallo. Seconda: fuori. Da eliminato puoi rientrare come ospite.'],
     ];
     const parts: Phaser.GameObjects.GameObject[] = [bg, title];
-    let y = 124;
-    for (const [icon, text] of steps) {
-      parts.push(this.add.circle(46, y + 14, 17, 0xffd166));
-      parts.push(this.txt(46, y + 14, icon, 20, '#120e18', true).setOrigin(0.5));
-      const t = this.txt(88, y + 2, text, 19, '#ffffff').setWordWrapWidth(W - 110).setLineSpacing(3);
-      parts.push(t);
-      y += Math.max(56, t.height + 22);
+    let y = 100;
+    for (const [head, text] of steps) {
+      const h = this.txt(28, y, head.toUpperCase(), 12, C.gold, true);
+      const t = this.txt(28, y + 17, text, 17, C.text).setWordWrapWidth(W - 56).setLineSpacing(2);
+      parts.push(h, t);
+      y += t.height + 34;
     }
-    const btn = this.add.rectangle(W / 2, H - 110, W - 80, 84, 0xef476f).setStrokeStyle(3, 0xffffff).setInteractive({ useHandCursor: true });
-    const bt = this.txt(W / 2, H - 110, 'Ho capito, si gioca!', 26, '#ffffff', true).setOrigin(0.5);
+    const btn = this.add.rectangle(W / 2, H - 78, W - 60, 76, 0xef476f).setStrokeStyle(3, 0xffffff).setInteractive({ useHandCursor: true });
+    const bt = this.txt(W / 2, H - 78, 'Si gioca!', 26, C.text, true).setOrigin(0.5);
     parts.push(btn, bt);
     this.tut = this.add.container(0, 0, parts).setDepth(40000);
     btn.on('pointerdown', () => {
       try {
-        localStorage.setItem('fs-tut', '1');
+        localStorage.setItem('fs-tut2', '1');
       } catch {
         /* niente */
       }
@@ -189,15 +266,25 @@ export class UIScene extends Phaser.Scene {
     this.tweens.add({ targets: this.banner, alpha: 0, delay: 1900, duration: 400 });
   }
 
+  // ------------------------------------------------------------ aggiornamento
+
   update(time: number, delta: number) {
     const gs = this.gs;
     if (!gs || !gs.player || !this.ready) return;
     const dt = Math.min(0.1, delta / 1000);
     this.resist.update(dt);
     this.delivery.update(dt);
-    // vignetta: forte quando ti provocano, pulsante quando stai per ridere
-    const pm = gs.player.isGuest ? 0 : gs.player.meter;
-    const want = this.resist.active ? 0.85 + 0.15 * Math.sin(time / 120) : pm > 70 ? 0.25 + 0.25 * Math.abs(Math.sin(time / 300)) : 0;
+    this.stare.update(dt);
+    this.lastChance.update(dt);
+
+    const me = gs.player;
+    const pm = me.isGuest ? 0 : me.meter;
+    const want =
+      this.resist.active || this.lastChance.active
+        ? 0.85 + 0.15 * Math.sin(time / 120)
+        : pm > 70
+          ? 0.25 + 0.25 * Math.abs(Math.sin(time / 300))
+          : 0;
     this.vignette.setAlpha(Phaser.Math.Linear(this.vignette.alpha, want, 0.15));
 
     for (const e of gs.uiEvents.splice(0)) {
@@ -207,80 +294,160 @@ export class UIScene extends Phaser.Scene {
       else if (e.prio >= this.feedPrio || time > this.feedUntil) {
         this.feedPrio = e.prio;
         this.feedUntil = time + e.ms;
-        this.feedWho.setText(e.who).setColor(Phaser.Display.Color.IntegerToColor(e.color).rgba);
+        this.feedWho.setText(e.who.toUpperCase());
+        this.feedChip.setFillStyle(e.color).setSize(this.feedWho.width + 16, 22);
         this.feedText.setText(e.text).setAlpha(1);
       }
     }
     if (time > this.feedUntil) {
       this.feedPrio = 0;
-      this.feedText.setAlpha(0.55);
+      this.feedText.setAlpha(0.5);
     }
 
-    // --- barra in alto
-    const me = gs.player;
-    const g = this.bar;
-    g.clear();
-    if (me.isGuest) {
-      this.nameT.setText(`OSPITE · ${areaOf(me.tx).name}`).setColor('#ffd166');
-      const left = Math.max(0, gs.guestLeft);
-      g.fillStyle(0x2a2233);
-      g.fillRoundedRect(14, 32, 230, 20, 6);
-      g.fillStyle(0xffd166);
-      g.fillRoundedRect(14, 32, Math.max(8, (230 * left) / 60), 20, 6);
-      this.countT.setText(`${gs.alive(true).length} in gara`);
-      this.timeT.setText(`ancora ${Math.ceil(left)}s`);
-      this.updateButtons(gs, me);
-      this.updateTarget(gs, me);
-      return;
-    }
-    this.nameT.setText(`${me.def.name} · ${areaOf(me.tx).name}`).setColor('#7ff6ff');
-    const v = Phaser.Math.Clamp(me.meter / 100, 0, 1);
-    g.fillStyle(0x2a2233);
-    g.fillRoundedRect(14, 32, 230, 20, 6);
-    g.fillStyle(v < 0.5 ? 0x80ed99 : v < 0.8 ? 0xffd166 : 0xef476f);
-    g.fillRoundedRect(14, 32, Math.max(8, 230 * v), 20, 6);
-    for (let i = 0; i < 2; i++) {
-      g.fillStyle(i < me.warnings ? 0xffd60a : 0x3a3344);
-      g.fillRoundedRect(254 + i * 22, 30, 15, 24, 3);
-    }
-    this.countT.setText(`${gs.alive(true).length} in gara`);
-    const m = Math.floor(gs.elapsed / 60);
-    const s = Math.floor(gs.elapsed % 60);
-    this.timeT.setText(`${m}:${s.toString().padStart(2, '0')}`);
-
+    this.updateTopBar(gs, me);
     this.updateTarget(gs, me);
     this.updateButtons(gs, me);
   }
 
-  private updateTarget(gs: GameScene, me: GameScene['player']) {
-    // --- bersaglio
-    const t = gs.currentTarget();
-    if (!me.alive) this.target.setText('Sei fuori...');
-    else if (!t) this.target.setText('');
-    else {
-      const weak = t.weakKnown && t.def.weakTo ? STYLE_LABEL[t.def.weakTo] : '???';
-      const imm = t.strongKnown && t.def.strongVs ? STYLE_LABEL[t.def.strongVs] : '???';
-      const tell = t.meter > 72 ? ' · sta per cedere!' : t.meter > 45 ? ' · trattiene' : '';
-      this.target.setText(`Bersaglio: ${t.short} (${SPECIES_LABEL[t.def.look.species]}) · risata ${Math.round(t.meter)}%${tell}\nDebole a: ${weak} · Immune a: ${imm}`);
+  /** Faccina che riassume come stai: serio, trattieni, stai per crollare. */
+  private drawFace(stage: number) {
+    if (stage === this.faceStage) return;
+    this.faceStage = stage;
+    const g = this.face;
+    g.clear();
+    const x = 30;
+    const y = 32;
+    const col = [0x80ed99, 0xffd166, 0xef476f, 0xffd166][stage];
+    g.fillStyle(col);
+    g.fillCircle(x, y, 19);
+    g.fillStyle(0x1b1b1b);
+    if (stage === 3) {
+      // ospite: occhiali da sole
+      g.fillRoundedRect(x - 12, y - 6, 10, 7, 3);
+      g.fillRoundedRect(x + 2, y - 6, 10, 7, 3);
+      g.lineStyle(2, 0x1b1b1b);
+      g.beginPath();
+      g.arc(x, y + 4, 6, Math.PI * 0.15, Math.PI * 0.85);
+      g.strokePath();
+      return;
     }
-
+    g.fillCircle(x - 6, y - 4, 2.4);
+    g.fillCircle(x + 6, y - 4, 2.4);
+    g.lineStyle(2.4, 0x1b1b1b);
+    if (stage === 0) g.lineBetween(x - 6, y + 7, x + 6, y + 7);
+    else if (stage === 1) {
+      g.beginPath();
+      g.moveTo(x - 7, y + 7);
+      g.lineTo(x - 3, y + 5);
+      g.lineTo(x + 1, y + 8);
+      g.lineTo(x + 6, y + 5);
+      g.strokePath();
+      g.fillStyle(0xff5d8f, 0.6);
+      g.fillCircle(x - 11, y + 3, 3);
+      g.fillCircle(x + 11, y + 3, 3);
+    } else {
+      g.beginPath();
+      g.arc(x, y + 3, 7, Math.PI * 0.1, Math.PI * 0.9);
+      g.strokePath();
+      g.fillStyle(0x9ad1ff);
+      g.fillCircle(x + 14, y - 8, 3);
+    }
   }
 
-  private updateButtons(gs: GameScene, me: GameScene['player']) {
-    // --- pulsanti
+  private updateTopBar(gs: GameScene, me: Contestant) {
+    const g = this.bar;
+    g.clear();
+    const bx = 58;
+    const bw = 184;
+    this.countT.setText(`${gs.alive(true).length} in gara`);
+    this.areaT.setX(this.nameT.x + this.nameT.width + 8).setY(9);
+    if (me.isGuest) {
+      this.drawFace(3);
+      this.nameT.setText('OSPITE').setColor(C.gold);
+      this.areaT.setText(areaOf(me.tx).name);
+      const left = Math.max(0, gs.guestLeft);
+      g.fillStyle(0x2a2233);
+      g.fillRoundedRect(bx, 34, bw, 16, 8);
+      g.fillStyle(0xffd166);
+      g.fillRoundedRect(bx, 34, Math.max(10, (bw * left) / 60), 16, 8);
+      this.stageT.setText(`${Math.ceil(left)} s`).setX(bx + bw / 2);
+      this.timeT.setText('far ridere e basta');
+      return;
+    }
+    const v = Phaser.Math.Clamp(me.meter / 100, 0, 1);
+    this.drawFace(me.meter >= 72 ? 2 : me.meter >= 45 ? 1 : 0);
+    this.nameT.setText(me.def.name).setColor(C.cyan);
+    this.areaT.setText(areaOf(me.tx).name);
+    g.fillStyle(0x2a2233);
+    g.fillRoundedRect(bx, 34, bw, 16, 8);
+    // tacche delle soglie
+    g.fillStyle(meterColor(v));
+    g.fillRoundedRect(bx, 34, Math.max(10, bw * v), 16, 8);
+    g.fillStyle(0xffffff, 0.35);
+    g.fillRect(bx + bw * 0.45, 34, 2, 16);
+    g.fillRect(bx + bw * 0.72, 34, 2, 16);
+    this.stageT.setText(stageName(me.meter)).setX(bx + bw / 2);
+    // cartellini gialli
+    for (let i = 0; i < 2; i++) {
+      const x = bx + bw + 14 + i * 18;
+      g.fillStyle(i < me.warnings ? 0xffd60a : 0x3a3344);
+      g.fillRoundedRect(x, 28, 13, 19, 2);
+      if (i < me.warnings) {
+        g.fillStyle(0xffffff, 0.35);
+        g.fillRect(x + 2, 30, 3, 15);
+      }
+    }
+    const m = Math.floor(gs.elapsed / 60);
+    const s = Math.floor(gs.elapsed % 60);
+    this.timeT.setText(`${m}:${s.toString().padStart(2, '0')}`);
+  }
+
+  private updateTarget(gs: GameScene, me: Contestant) {
+    const t = gs.currentTarget();
+    const g = this.tBar;
+    g.clear();
+    const show = !!t && me.alive;
+    for (const o of [this.tPortrait, this.tName, this.tInfo, this.tStage, this.tWeak, this.tImm]) o.setVisible(show);
+    this.tEmpty.setText(show ? '' : me.alive ? 'Nessun bersaglio' : 'Sei fuori...');
+    if (!t || !show) return;
+    if (t.def.id !== this.tId || this.tPortrait.texture.key !== t.sprite.texture.key) {
+      this.tId = t.def.id;
+      this.tPortrait.setTexture(t.sprite.texture.key).setCrop(0, 0, 96, 130);
+    }
+    this.tName.setText(`${t.short}  ${t.def.nick}`);
+    this.tInfo.setText(`${SPECIES_LABEL[t.def.look.species]} · ${TEMPER[t.def.temper].label.toLowerCase()} · ${t.warnings ? 'già ammonito' : 'nessun cartellino'}`);
+    const v = Phaser.Math.Clamp(t.meter / 100, 0, 1);
+    const bx = 300;
+    const bw = W - 24 - bx - 12;
+    g.fillStyle(0x120e18);
+    g.fillRoundedRect(bx, 30, bw, 10, 5);
+    g.fillStyle(meterColor(v));
+    g.fillRoundedRect(bx, 30, Math.max(6, bw * v), 10, 5);
+    this.tStage.setText(stageName(t.meter).toUpperCase()).setColor(t.meter >= 72 ? '#ef476f' : t.meter >= 45 ? C.gold : '#80ed99');
+    const weak = t.weakKnown && t.def.weakTo ? STYLE_LABEL[t.def.weakTo] : '???';
+    const imm = t.strongKnown && t.def.strongVs ? STYLE_LABEL[t.def.strongVs] : '???';
+    this.tWeak.setText(`DEBOLE: ${weak}`).setColor(t.weakKnown ? '#80ed99' : C.dim);
+    this.tImm.setText(`IMMUNE: ${imm}`).setColor(t.strongKnown ? '#ff8fa3' : C.dim);
+  }
+
+  private updateButtons(gs: GameScene, me: Contestant) {
     const ready = gs.playerReady();
-    const extra = me.holding
-      ? { label: 'Oggetto', sub: me.holding.name, color: 0xffd166, on: true }
-      : gs.gen.hasTormentone(me.def.id)
-        ? { label: 'Tormentone', sub: 'riprendila!', color: 0xff70a6, on: true }
-        : { label: 'Oggetto', sub: 'raccogline uno', color: 0x666666, on: false };
+    const t = gs.currentTarget();
+    const cdFrac = Phaser.Math.Clamp(gs.playerCd / 2.4, 0, 1);
+    const hint = (st: Style | null) => {
+      if (!t || !st) return null;
+      if (t.weakKnown && t.def.weakTo === st) return { text: 'PUNTO DEBOLE', bg: '#80ed99' };
+      if (t.strongKnown && t.def.strongVs === st) return { text: 'IMMUNE', bg: '#8d99ae' };
+      return null;
+    };
     for (const b of this.buttons) {
       let label = '';
       let sub = '';
       let color = 0xffffff;
       let on = ready;
+      let st: Style | null = null;
       if (b.id === 's0' || b.id === 's1' || b.id === 's2') {
-        const st = gs.offered[Number(b.id[1])];
+        st = gs.offered[Number(b.id[1])];
         label = STYLE_LABEL[st];
         sub = 'battuta';
         color = STYLE_COLOR[st];
@@ -292,33 +459,62 @@ export class UIScene extends Phaser.Scene {
         label = 'Imita';
         sub = 'imitazione';
         color = 0xb388eb;
+        st = 'imitatore';
+      } else if (b.id === 'sguardo') {
+        label = 'Sguardo';
+        sub = 'sfida a ritmo';
+        color = 0x56cfe1;
+      } else if (me.holding) {
+        label = 'Oggetto';
+        sub = me.holding.name;
+        color = 0xffd166;
+      } else if (gs.gen.hasTormentone(me.def.id)) {
+        label = 'Tormentone';
+        sub = 'riprendila';
+        color = 0xff70a6;
       } else {
-        label = extra.label;
-        sub = extra.sub;
-        color = extra.color;
-        on = ready && extra.on;
+        label = 'Oggetto';
+        sub = 'nessuno';
+        color = 0x6c6480;
+        on = false;
       }
       b.label.setText(label);
       b.sub.setText(sub);
-      b.bg.setFillStyle(on ? Phaser.Display.Color.ValueToColor(color).darken(48).color : 0x221b2c);
-      b.bg.setStrokeStyle(2, color, on ? 1 : 0.3);
-      b.cont.setAlpha(on ? 1 : 0.45);
+      const dark = Phaser.Display.Color.ValueToColor(color).darken(55).color;
+      b.bg.setFillStyle(on ? dark : 0x1d1726);
+      b.bg.setStrokeStyle(2, color, on ? 0.9 : 0.25);
+      b.accent.setFillStyle(color, on ? 1 : 0.3);
+      b.label.setAlpha(on ? 1 : 0.5);
+      b.sub.setAlpha(on ? 1 : 0.4);
+      // ricarica: un velo che si ritira
+      b.cool.setVisible(gs.playerCd > 0 && !me.laughing).setScale(cdFrac, 1);
+      const h = hint(st);
+      if (h) b.badge.setText(h.text).setBackgroundColor(h.bg).setVisible(true);
+      else b.badge.setVisible(false);
     }
   }
+
+  // ------------------------------------------------------------ eliminato
 
   /** Sei stato eliminato: chiedi di rientrare o guarda la classifica. */
   private showOut(canReenter: boolean) {
     this.outPanel?.destroy();
     const ph = H - PANEL_Y;
-    const bg = this.add.rectangle(0, 0, W, ph, 0x1a1325, 1).setOrigin(0).setStrokeStyle(3, 0xffd166).setInteractive();
-    const t1 = this.txt(W / 2, 30, 'Sei stato eliminato!', 26, '#ef476f', true).setOrigin(0.5);
-    const t2 = this.txt(W / 2, 70, canReenter ? 'Puoi chiedere alla regia di rientrare come ospite\nper 60 secondi: non puoi ridere, solo far ridere.' : 'Grazie per aver giocato!', 16, '#dddddd')
+    const bg = this.add.rectangle(0, 0, W, ph, C.panel, 1).setOrigin(0).setStrokeStyle(3, 0xffd166).setInteractive();
+    const t1 = this.txt(W / 2, 34, 'Sei stato eliminato', 26, '#ef476f', true).setOrigin(0.5);
+    const t2 = this.txt(
+      W / 2,
+      76,
+      canReenter ? 'Puoi chiedere alla regia di rientrare come ospite\nper 60 secondi: non puoi ridere, solo far ridere.' : 'Grazie per aver giocato!',
+      16,
+      '#dddddd',
+    )
       .setOrigin(0.5)
       .setAlign('center');
     const parts: Phaser.GameObjects.GameObject[] = [bg, t1, t2];
     const mk = (y: number, label: string, color: number, fn: () => void) => {
-      const b = this.add.rectangle(W / 2, y, W - 60, 78, color).setStrokeStyle(3, 0xffffff).setInteractive({ useHandCursor: true });
-      const l = this.txt(W / 2, y, label, 22, '#ffffff', true).setOrigin(0.5);
+      const b = this.add.rectangle(W / 2, y, W - 60, 74, color).setStrokeStyle(3, 0xffffff).setInteractive({ useHandCursor: true });
+      const l = this.txt(W / 2, y, label, 22, C.text, true).setOrigin(0.5);
       b.on('pointerdown', () => {
         audio.click();
         fn();
@@ -331,7 +527,7 @@ export class UIScene extends Phaser.Scene {
         this.outPanel = undefined;
         this.gs.requestReentry();
       });
-    mk(canReenter ? 268 : 190, 'Vedi la classifica', 0x3a2e4d, () => {
+    mk(canReenter ? 262 : 190, 'Vedi la classifica', 0x3a2e4d, () => {
       this.outPanel?.destroy();
       this.outPanel = undefined;
       this.gs.endGame();

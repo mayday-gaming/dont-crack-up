@@ -88,6 +88,7 @@ export class GameScene extends Phaser.Scene {
   comboN = 0;
   comboT = -99;
   heartT = 0;
+  lastChanceAt = 0;
   room!: RoomInfo;
   thingCd = new Map<string, number>();
   // rientro
@@ -130,6 +131,7 @@ export class GameScene extends Phaser.Scene {
     this.comboTarget = null;
     this.comboN = 0;
     this.comboT = -99;
+    this.lastChanceAt = 0;
 
     // --- cast, sparso nelle tre aree
     const name = ((this.registry.get('playerName') as string) || 'Novellino').slice(0, 14);
@@ -698,6 +700,7 @@ export class GameScene extends Phaser.Scene {
     const power = gag.power * aff * (gag.fresh ?? 1) * c.temper.gain * actor.temper.power * mult * rand(0.85, 1.15);
 
     if (c.isPlayer) {
+      if (this.ui?.lastChance?.active || this.ui?.stare?.active) return;
       const resist = this.ui?.resist;
       if (bystander || !resist) {
         this.applyLaugh(c, power, gag, actor);
@@ -752,7 +755,34 @@ export class GameScene extends Phaser.Scene {
     }
     if (amt >= 1 && (c.isPlayer || this.nearPlayer(c, 5))) this.floatText(c, `+${Math.round(amt)}`, '#ff8fa3');
     c.refresh();
-    if (c.meter >= 100) this.laughOut(c, actor, gag);
+    if (c.meter < 100) return;
+    // ultima possibilità per il giocatore (una ogni 35 secondi)
+    const lc = this.ui?.lastChance;
+    if (c.isPlayer && lc && !this.frozen) {
+      if (lc.active) {
+        c.meter = 99.5;
+        return;
+      }
+      if (this.elapsed >= this.lastChanceAt) {
+        c.meter = 99.5;
+        this.lastChanceAt = this.elapsed + 35;
+        audio.heartbeat();
+        lc.start((saved) => {
+          if (!c.alive || c.laughing) return;
+          if (saved) {
+            c.meter = 78;
+            c.refresh();
+            audio.ding();
+            this.floatText(c, 'salvato!', '#80ed99', -10);
+          } else {
+            c.meter = 100;
+            this.laughOut(c, actor, gag);
+          }
+        });
+        return;
+      }
+    }
+    this.laughOut(c, actor, gag);
   }
 
   laughOut(c: Contestant, actor?: Contestant, gag?: Gag) {
@@ -762,9 +792,8 @@ export class GameScene extends Phaser.Scene {
     c.meter = 100;
     c.setMood('laugh');
     c.tears();
-    c.say(pick(J.LAUGHS), 1800, 0xffe066);
     audio.laugh(this.pitchOf(c));
-    this.tweens.add({ targets: c.sprite, angle: { from: -8, to: 8 }, yoyo: true, repeat: 6, duration: 90, onComplete: () => c.sprite.setAngle(0) });
+    this.laughStyle(c);
     c.warnings++;
     c.drawBar();
     const by = actor && actor !== c && actor.def && actor.def.id !== 'regia' ? actor : undefined;
@@ -784,6 +813,48 @@ export class GameScene extends Phaser.Scene {
     // entrano i conduttori
     this.hostQueue.push({ c, elim: c.warnings >= 2, by });
     this.later(900, () => this.runHost());
+  }
+
+  /** Ognuno cede a modo suo, secondo il carattere. */
+  laughStyle(c: Contestant) {
+    const sp = c.sprite;
+    const kind = c.isPlayer ? 'base' : c.def.temper;
+    switch (kind) {
+      case 'esagerato':
+        c.say(pick(['AHAHAHAH! BASTA! AHAHAH!', 'NO VI PREGO AHAHAHAH!']), 2600, 0xffe066);
+        this.tweens.add({ targets: sp, angle: 82, y: 10, duration: 220, ease: 'Quad.In' });
+        this.tweens.add({ targets: sp, x: { from: -3, to: 3 }, yoyo: true, repeat: 14, duration: 70, delay: 230 });
+        break;
+      case 'timido':
+        c.say(pick(['ihihih... scusate...', 'pfff... ihih... no...']), 2400, 0xffe066);
+        this.tweens.add({ targets: sp, scaleX: sp.scaleX * 0.85, scaleY: sp.scaleY * 0.9, duration: 200 });
+        this.tweens.add({ targets: sp, angle: { from: -3, to: 3 }, yoyo: true, repeat: 10, duration: 90 });
+        break;
+      case 'imperturbabile':
+        c.say('HA.', 1800, 0xffe066);
+        this.tweens.add({ targets: sp, y: -10, yoyo: true, duration: 140 });
+        break;
+      case 'chiacchierone':
+        c.say(pick(['AH-hic-AHAH-hic-AH!', 'ahahah-hic-scusa-hic-AHAH!']), 2600, 0xffe066);
+        this.tweens.add({ targets: sp, y: -8, yoyo: true, repeat: 7, duration: 120, ease: 'Quad.Out' });
+        break;
+      case 'permaloso':
+        c.say(pick(['No dai, non vale! AHAHAH', 'Non è divertente! AHAHAHAH']), 2600, 0xffe066);
+        this.time.addEvent({ delay: 120, repeat: 9, callback: () => (sp.isTinted ? sp.clearTint() : sp.setTint(0xff8f8f)) });
+        this.tweens.add({ targets: sp, angle: { from: -6, to: 6 }, yoyo: true, repeat: 7, duration: 100 });
+        break;
+      default:
+        c.say(pick(J.LAUGHS), 1800, 0xffe066);
+        this.tweens.add({ targets: sp, angle: { from: -8, to: 8 }, yoyo: true, repeat: 6, duration: 90 });
+    }
+  }
+
+  /** Rimette il personaggio in piedi dopo la risata. */
+  resetPose(c: Contestant) {
+    this.tweens.killTweensOf(c.sprite);
+    const h = c.def.look.height * (c.seat ? 0.86 : 1);
+    c.sprite.setAngle(0).setPosition(0, 2).setScale(0.45, 0.45 * h);
+    if (!c.isGuest) c.sprite.clearTint();
   }
 
   // ------------------------------------------------------------ conduttori
@@ -862,6 +933,7 @@ export class GameScene extends Phaser.Scene {
       this.tweens.add({ targets: host.container, scale: 0.2, alpha: 0, duration: 250, onComplete: () => host.destroy() });
       c.clearBubble();
       c.laughing = false;
+      this.resetPose(c);
       c.setMood('flat');
       if (elim) this.eliminate(c);
       else {
@@ -1022,7 +1094,7 @@ export class GameScene extends Phaser.Scene {
 
   canTargetPlayer() {
     const me = this.player;
-    return this.elapsed > GRACE && !this.ui?.resist?.active && !this.ui?.delivery?.active && !me.laughing && me.alive && !me.isGuest && !this.frozen;
+    return this.elapsed > GRACE && !this.uiBusy() && !me.laughing && me.alive && !me.isGuest && !this.frozen;
   }
 
   aiAttack(c: Contestant) {
@@ -1097,9 +1169,15 @@ export class GameScene extends Phaser.Scene {
 
   // ------------------------------------------------------------ player actions
 
+  /** Un pannello di gioco (prova, tempo comico, sguardi, ultima possibilità) è aperto. */
+  uiBusy() {
+    const u = this.ui;
+    return !!u && (u.resist?.active || u.delivery?.active || u.stare?.active || u.lastChance?.active);
+  }
+
   playerReady() {
     const me = this.player;
-    return me.alive && !me.laughing && this.playerCd <= 0 && !this.playerPending && !this.over && !this.frozen && !this.ui?.resist?.active && !this.ui?.delivery?.active;
+    return me.alive && !me.laughing && this.playerCd <= 0 && !this.playerPending && !this.over && !this.frozen && !this.uiBusy();
   }
 
   /** Premi un pulsante: se il bersaglio è lontano ci vai da solo, poi parte la gag. */
@@ -1124,8 +1202,36 @@ export class GameScene extends Phaser.Scene {
     } else go();
   }
 
+  /** Sfida di sguardi: un duello a ritmo, faccia a faccia. */
+  private startStare(t: Contestant) {
+    const me = this.player;
+    const stare = this.ui?.stare;
+    if (!stare) return;
+    me.stop();
+    me.face(t);
+    t.face(me);
+    this.playerPending = true;
+    me.say(`*fissa ${t.short} negli occhi, senza battere ciglio*`, 5200);
+    this.cameras.main.zoomTo(DPR * 1.2, 380, 'Sine.easeInOut');
+    stare.start(t.short, me.sprite.texture.key, t.sprite.texture.key, (r) => {
+      this.cameras.main.zoomTo(DPR, 420, 'Sine.easeInOut');
+      this.playerPending = false;
+      this.playerCd = 2.2;
+      if (this.over || !me.alive || !t.alive || t.hidden) return;
+      let gain = (5 + 6 * r.hits) * t.temper.gain * (r.hits >= 5 ? 1.4 : 1);
+      if (me.costumeUntil > this.elapsed) gain *= 1.25;
+      if (r.hits >= 5) {
+        audio.laughTrack(0.8);
+        t.say(pick(['Non ce la faccio a guardarti!', 'Smettila di fissarmi!', 'Ok ok, hai vinto tu...']), 1800);
+      } else if (r.hits <= 2) audio.cricket();
+      this.applyLaugh(t, gain, undefined, me);
+      if (r.misses > 0 && !me.isGuest) this.applyLaugh(me, r.misses * 5);
+    });
+  }
+
   private doPlayerAct(id: ActionId, t: Contestant) {
     const me = this.player;
+    if (id === 'sguardo') return this.startStare(t);
     let gag: Gag | null = null;
     if (id === 's0' || id === 's1' || id === 's2') {
       const i = Number(id[1]);

@@ -4,4 +4,4 @@ export type UiEvent =
   | { type: 'banner'; text: string; color: string }
   | { type: 'out'; canReenter: boolean };
 
-export type ActionId = 's0' | 's1' | 's2' | 'faccia' | 'imitazione' | 'extra';
+export type ActionId = 's0' | 's1' | 's2' | 'faccia' | 'imitazione' | 'sguardo' | 'extra';
