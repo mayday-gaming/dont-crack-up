@@ -1,4 +1,4 @@
-# Faccia Seria
+# Don't Crack Up!
 
 Party game comico in vista isometrica, giocabile da browser (anche da telefono).
 Sei chiuso in una stanza con altri comici: devi farli ridere senza ridere mai.
@@ -29,4 +29,4 @@ npm run dev      # sviluppo
 npm run build    # typecheck + build in dist/
 ```
 
-Stack: TypeScript, Phaser 3, Vite. Il deploy su GitHub Pages parte da solo a ogni push su `main`.
+Stack: TypeScript, Phaser 3, Vite. Il deploy su GitHub Pages parte da solo a ogni push su `main` (repo previsto: `mayday-gaming/dont-crack-up`).

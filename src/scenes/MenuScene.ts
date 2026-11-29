@@ -140,9 +140,9 @@ export class MenuScene extends Phaser.Scene {
 
     makeIcons(this);
     this.add
-      .text(W / 2, 64, 'FACCIA SERIA', {
+      .text(W / 2, 64, "DON'T CRACK UP!", {
         fontFamily: FONT_BOLD,
-        fontSize: '50px',
+        fontSize: '42px',
         color: '#ffd166',
         stroke: '#000000',
         strokeThickness: 8,

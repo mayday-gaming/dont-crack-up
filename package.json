@@ -1,7 +1,7 @@
 {
-  "name": "faccia-seria",
+  "name": "dont-crack-up",
   "version": "0.1.0",
-  "description": "Faccia Seria — party game comico isometrico: resta serio, fai ridere gli altri.",
+  "description": "Don't Crack Up! — party game comico isometrico: resta serio, fai ridere gli altri.",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",

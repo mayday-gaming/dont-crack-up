@@ -267,7 +267,7 @@ export class GameScene extends Phaser.Scene {
       try {
         fn();
       } catch (e) {
-        console.error('[faccia-seria]', e);
+        console.error('[dont-crack-up]', e);
       }
     });
   }
@@ -1917,7 +1917,7 @@ export class GameScene extends Phaser.Scene {
     if (this.frozen) {
       this.frozenFor += dt;
       if (this.frozenFor > 7) {
-        console.warn('[faccia-seria] sblocco forzato della pausa');
+        console.warn('[dont-crack-up] sblocco forzato della pausa');
         this.frozen = false;
         this.hostBusy = false;
         this.cameras.main.startFollow(this.player.container, true, 0.12, 0.12, 0, 40);
