@@ -1,0 +1,251 @@
+import Phaser from 'phaser';
+import { SPECIES_LABEL, STYLE_COLOR, STYLE_LABEL } from '../data/characters';
+import { FONT, FONT_BOLD, H, hiDpi, PANEL_Y, TOP, W } from '../layout';
+import type { ActionId } from '../ui/events';
+import { Resist } from '../ui/Resist';
+import type { GameScene } from './GameScene';
+
+interface Btn {
+  id: ActionId;
+  cont: Phaser.GameObjects.Container;
+  bg: Phaser.GameObjects.Rectangle;
+  label: Phaser.GameObjects.Text;
+  sub: Phaser.GameObjects.Text;
+}
+
+const BTN_H = 72;
+
+/** Tutta l'interfaccia, sopra la stanza: non zooma e non scorre. */
+export class UIScene extends Phaser.Scene {
+  gs!: GameScene;
+  ready = false;
+  resist!: Resist;
+  private nameT!: Phaser.GameObjects.Text;
+  private bar!: Phaser.GameObjects.Graphics;
+  private countT!: Phaser.GameObjects.Text;
+  private timeT!: Phaser.GameObjects.Text;
+  private feedWho!: Phaser.GameObjects.Text;
+  private feedText!: Phaser.GameObjects.Text;
+  private ticker!: Phaser.GameObjects.Text;
+  private target!: Phaser.GameObjects.Text;
+  private banner!: Phaser.GameObjects.Text;
+  private buttons: Btn[] = [];
+  private feedPrio = 0;
+  private feedUntil = 0;
+  private tut?: Phaser.GameObjects.Container;
+
+  constructor() {
+    super('ui');
+  }
+
+  create() {
+    hiDpi(this);
+    this.ready = false;
+    this.buttons = [];
+    this.feedPrio = 0;
+    this.feedUntil = 0;
+    this.gs = this.scene.get('game') as GameScene;
+
+    // --- barra in alto
+    this.add.rectangle(0, 0, W, TOP, 0x120e18).setOrigin(0);
+    this.add.rectangle(0, TOP - 2, W, 2, 0x3a2e4d).setOrigin(0);
+    this.nameT = this.txt(14, 8, '', 14, '#7ff6ff', true);
+    this.bar = this.add.graphics();
+    this.countT = this.txt(W - 14, 8, '', 16, '#ffffff', true).setOrigin(1, 0);
+    this.timeT = this.txt(W - 14, 34, '', 14, '#aaaaaa').setOrigin(1, 0);
+    const help = this.add.circle(W - 190, 32, 19, 0x3a2e4d).setStrokeStyle(2, 0xffd166).setInteractive({ useHandCursor: true });
+    this.txt(W - 190, 32, '?', 20, '#ffd166', true).setOrigin(0.5);
+    help.on('pointerdown', () => this.showTutorial());
+
+    // --- pannello in basso
+    this.add.rectangle(0, PANEL_Y, W, H - PANEL_Y, 0x1a1325).setOrigin(0);
+    this.add.rectangle(0, PANEL_Y, W, 2, 0x3a2e4d).setOrigin(0);
+    this.feedWho = this.txt(16, PANEL_Y + 10, '', 15, '#ffd166', true);
+    this.feedText = this.txt(16, PANEL_Y + 32, '', 18, '#ffffff').setWordWrapWidth(W - 32).setLineSpacing(3).setMaxLines(4);
+    this.ticker = this.txt(16, PANEL_Y + 136, '', 14, '#bbbbbb').setWordWrapWidth(W - 32);
+    this.target = this.txt(16, PANEL_Y + 158, '', 15, '#ffffff').setWordWrapWidth(W - 32);
+
+    const ids: ActionId[] = ['s0', 's1', 's2', 'faccia', 'imitazione', 'extra'];
+    const bw = (W - 32 - 16) / 3;
+    ids.forEach((id, i) => {
+      const col = i % 3;
+      const row = Math.floor(i / 3);
+      const x = 16 + bw / 2 + col * (bw + 8);
+      const y = H - 16 - BTN_H / 2 - (1 - row) * (BTN_H + 8);
+      const bg = this.add.rectangle(0, 0, bw, BTN_H, 0x2b2238).setStrokeStyle(2, 0xffffff);
+      bg.setInteractive({ useHandCursor: true });
+      const label = this.txt(0, -9, '', 17, '#ffffff', true).setOrigin(0.5).setAlign('center');
+      const sub = this.txt(0, 17, '', 12, '#dddddd').setOrigin(0.5);
+      const cont = this.add.container(x, y, [bg, label, sub]);
+      bg.on('pointerdown', () => {
+        this.tweens.add({ targets: cont, scale: 0.93, yoyo: true, duration: 70 });
+        this.gs.playerAct(id);
+      });
+      this.buttons.push({ id, cont, bg, label, sub });
+    });
+
+    this.banner = this.add
+      .text(W / 2, TOP + 70, '', {
+        fontFamily: FONT_BOLD,
+        fontSize: '28px',
+        color: '#ffd166',
+        stroke: '#000000',
+        strokeThickness: 7,
+        align: 'center',
+        wordWrap: { width: W - 40 },
+      })
+      .setOrigin(0.5)
+      .setDepth(26000)
+      .setAlpha(0)
+      .setResolution(2);
+
+    this.resist = new Resist(this);
+    this.ready = true;
+
+    let seen = false;
+    try {
+      seen = localStorage.getItem('fs-tut') === '1';
+    } catch {
+      /* niente */
+    }
+    if (!seen) this.showTutorial();
+  }
+
+  private txt(x: number, y: number, s: string, size: number, color: string, bold = false) {
+    return this.add
+      .text(x, y, s, { fontFamily: bold ? FONT_BOLD : FONT, fontSize: `${size}px`, color })
+      .setResolution(2);
+  }
+
+  showTutorial() {
+    if (this.tut) return;
+    this.gs.scene.pause();
+    const bg = this.add.rectangle(0, 0, W, H, 0x0c0912, 0.96).setOrigin(0).setInteractive();
+    const title = this.txt(W / 2, 70, 'Come si gioca', 34, '#ffd166', true).setOrigin(0.5);
+    const steps = [
+      ['👆', 'Tocca il pavimento per muoverti nella stanza.'],
+      ['🎯', 'Premi un pulsante in basso: vai dal concorrente più vicino (o da quello che hai toccato) e provi a farlo ridere.'],
+      ['😐', 'Quando qualcuno prova con te compare TRATTIENI: tocca quando la lancetta è sul verde.'],
+      ['🟨', 'Se ridi prendi un\'ammonizione. Alla seconda sei fuori. Vince l\'ultimo che resta serio.'],
+      ['🔎', 'Ognuno ha un punto debole: trovalo e riderà il doppio. Le battute ripetute fanno meno effetto.'],
+    ];
+    const parts: Phaser.GameObjects.GameObject[] = [bg, title];
+    let y = 140;
+    for (const [icon, text] of steps) {
+      parts.push(this.txt(34, y, icon, 30, '#ffffff'));
+      const t = this.txt(88, y + 2, text, 19, '#ffffff').setWordWrapWidth(W - 110).setLineSpacing(3);
+      parts.push(t);
+      y += Math.max(60, t.height + 26);
+    }
+    const btn = this.add.rectangle(W / 2, H - 110, W - 80, 84, 0xef476f).setStrokeStyle(3, 0xffffff).setInteractive({ useHandCursor: true });
+    const bt = this.txt(W / 2, H - 110, 'Ho capito, si gioca!', 26, '#ffffff', true).setOrigin(0.5);
+    parts.push(btn, bt);
+    this.tut = this.add.container(0, 0, parts).setDepth(40000);
+    btn.on('pointerdown', () => {
+      try {
+        localStorage.setItem('fs-tut', '1');
+      } catch {
+        /* niente */
+      }
+      this.tut?.destroy();
+      this.tut = undefined;
+      this.gs.scene.resume();
+    });
+  }
+
+  private showBanner(text: string, color: string) {
+    this.tweens.killTweensOf(this.banner);
+    this.banner.setText(text).setColor(color).setAlpha(0).setScale(0.7);
+    this.tweens.add({ targets: this.banner, alpha: 1, scale: 1, duration: 200, ease: 'Back.Out' });
+    this.tweens.add({ targets: this.banner, alpha: 0, delay: 1900, duration: 400 });
+  }
+
+  update(time: number, delta: number) {
+    const gs = this.gs;
+    if (!gs || !gs.player || !this.ready) return;
+    this.resist.update(Math.min(0.1, delta / 1000));
+
+    for (const e of gs.uiEvents.splice(0)) {
+      if (e.type === 'ticker') this.ticker.setText(e.text);
+      else if (e.type === 'banner') this.showBanner(e.text, e.color);
+      else if (e.prio >= this.feedPrio || time > this.feedUntil) {
+        this.feedPrio = e.prio;
+        this.feedUntil = time + e.ms;
+        this.feedWho.setText(e.who).setColor(Phaser.Display.Color.IntegerToColor(e.color).rgba);
+        this.feedText.setText(e.text).setAlpha(1);
+      }
+    }
+    if (time > this.feedUntil) {
+      this.feedPrio = 0;
+      this.feedText.setAlpha(0.55);
+    }
+
+    // --- barra in alto
+    const me = gs.player;
+    this.nameT.setText(`${me.def.name} · resta serio`);
+    const g = this.bar;
+    g.clear();
+    const v = Phaser.Math.Clamp(me.meter / 100, 0, 1);
+    g.fillStyle(0x2a2233);
+    g.fillRoundedRect(14, 32, 230, 20, 6);
+    g.fillStyle(v < 0.5 ? 0x80ed99 : v < 0.8 ? 0xffd166 : 0xef476f);
+    g.fillRoundedRect(14, 32, Math.max(8, 230 * v), 20, 6);
+    for (let i = 0; i < 2; i++) {
+      g.fillStyle(i < me.warnings ? 0xffd60a : 0x3a3344);
+      g.fillRoundedRect(254 + i * 22, 30, 15, 24, 3);
+    }
+    this.countT.setText(`👥 ${gs.alive(true).length} in gara`);
+    const m = Math.floor(gs.elapsed / 60);
+    const s = Math.floor(gs.elapsed % 60);
+    this.timeT.setText(`${m}:${s.toString().padStart(2, '0')}`);
+
+    // --- bersaglio
+    const t = gs.currentTarget();
+    if (!me.alive) this.target.setText('Sei fuori...');
+    else if (!t) this.target.setText('');
+    else {
+      const weak = t.weakKnown && t.def.weakTo ? STYLE_LABEL[t.def.weakTo] : '???';
+      const imm = t.strongKnown && t.def.strongVs ? STYLE_LABEL[t.def.strongVs] : '???';
+      const tell = t.meter > 72 ? '  😬 sta per cedere!' : '';
+      this.target.setText(`🎯 ${t.short} (${SPECIES_LABEL[t.def.look.species]}) · risata ${Math.round(t.meter)}%${tell}\nDebole a: ${weak} · Immune a: ${imm}`);
+    }
+
+    // --- pulsanti
+    const ready = gs.playerReady();
+    const extra = me.holding
+      ? { label: `${me.holding.icon} Oggetto`, sub: me.holding.name, color: 0xffd166, on: true }
+      : gs.gen.hasTormentone(me.def.id)
+        ? { label: '🔁 Tormentone', sub: 'riprendila!', color: 0xff70a6, on: true }
+        : { label: '🎁 Oggetto', sub: 'raccogline uno', color: 0x666666, on: false };
+    for (const b of this.buttons) {
+      let label = '';
+      let sub = '';
+      let color = 0xffffff;
+      let on = ready;
+      if (b.id === 's0' || b.id === 's1' || b.id === 's2') {
+        const st = gs.offered[Number(b.id[1])];
+        label = STYLE_LABEL[st];
+        sub = 'battuta';
+        color = STYLE_COLOR[st];
+      } else if (b.id === 'faccia') {
+        label = '😜 Faccia';
+        sub = 'smorfia';
+        color = 0xef6f6c;
+      } else if (b.id === 'imitazione') {
+        label = '🎭 Imita';
+        sub = 'imitazione';
+        color = 0xb388eb;
+      } else {
+        label = extra.label;
+        sub = extra.sub;
+        color = extra.color;
+        on = ready && extra.on;
+      }
+      b.label.setText(label);
+      b.sub.setText(sub);
+      b.bg.setFillStyle(on ? Phaser.Display.Color.ValueToColor(color).darken(48).color : 0x221b2c);
+      b.bg.setStrokeStyle(2, color, on ? 1 : 0.3);
+      b.cont.setAlpha(on ? 1 : 0.45);
+    }
+  }
+}

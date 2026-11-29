@@ -56,14 +56,63 @@ export const TEMPER: Record<
   chiacchierone: { label: 'Chiacchierone', gain: 1, decay: 1, rate: 1.3, power: 0.9, desc: 'tante battute, non tutte buone' },
 };
 
+export type Species =
+  | 'gatto'
+  | 'cane'
+  | 'orso'
+  | 'coniglio'
+  | 'rana'
+  | 'pinguino'
+  | 'gufo'
+  | 'polpo'
+  | 'robot'
+  | 'alieno'
+  | 'fantasma'
+  | 'fungo'
+  | 'dinosauro'
+  | 'maiale';
+
+export const SPECIES_LABEL: Record<Species, string> = {
+  gatto: 'gatto',
+  cane: 'cane',
+  orso: 'orso',
+  coniglio: 'coniglio',
+  rana: 'rana',
+  pinguino: 'pinguino',
+  gufo: 'gufo',
+  polpo: 'polpo',
+  robot: 'robot',
+  alieno: 'alieno',
+  fantasma: 'fantasma',
+  fungo: 'fungo',
+  dinosauro: 'dinosauro',
+  maiale: 'maialino',
+};
+
+/** Colori plausibili per ogni specie: [colore principale, colore secondario]. */
+const SPECIES_COLORS: Record<Species, [number, number][]> = {
+  gatto: [[0xf4a261, 0xfff1dc], [0x6c6f7d, 0xd9dbe3], [0x2b2b2b, 0xeeeeee], [0xe9e2d0, 0xffffff]],
+  cane: [[0xc68b59, 0xf3dcc0], [0xf2e2c4, 0xffffff], [0x7a5230, 0xd8b48a], [0x3d3d3d, 0xbdbdbd]],
+  orso: [[0x8d5a3b, 0xd9a77a], [0xf1ece2, 0xffffff], [0x4a3528, 0xa57c5b]],
+  coniglio: [[0xf5f0ea, 0xffffff], [0xbfa48a, 0xf2e6d8], [0x9aa0a8, 0xe2e5ea]],
+  rana: [[0x6cc551, 0xd6f5b8], [0x2a9d8f, 0xbdf0e6], [0xb5d33d, 0xf1f9c9]],
+  pinguino: [[0x22252e, 0xffffff], [0x1d3557, 0xffffff]],
+  gufo: [[0x8b5e3c, 0xe8c9a0], [0x6d6875, 0xd8cfe0], [0xb08968, 0xf0dcc0]],
+  polpo: [[0xef6f6c, 0xffc2c0], [0xb388eb, 0xe7d9ff], [0xff9f1c, 0xffe0b0]],
+  robot: [[0xa8b2c1, 0x56cfe1], [0xe9c46a, 0xef476f], [0x80a4ed, 0xffd166]],
+  alieno: [[0x80ed99, 0xd8ffe0], [0x9b8cff, 0xe0dbff], [0x56cfe1, 0xd2f6fb]],
+  fantasma: [[0xf8f8ff, 0xffffff], [0xdff6ff, 0xffffff]],
+  fungo: [[0xe63946, 0xfff1e6], [0x8d6e63, 0xfff1e6], [0x4895ef, 0xf6f1e9]],
+  dinosauro: [[0x52b788, 0xf4d35e], [0xf28482, 0xffd6a5], [0x6a4c93, 0xffd166]],
+  maiale: [[0xffafcc, 0xffc8dd], [0xf6bd9b, 0xffd9c4]],
+};
+
 export interface Look {
-  skin: number;
-  shirt: number;
-  pants: number;
-  hair: number; // 0..5
-  hairColor: number;
-  accessory: number; // 0..5
-  height: number; // scale
+  species: Species;
+  color: number;
+  color2: number;
+  accessory: number; // 0 nessuno, 1 occhiali, 2 cilindro, 3 cappellino, 4 papillon, 5 cuffie
+  height: number; // scala verticale
 }
 
 export interface CharacterDef {
@@ -82,10 +131,6 @@ export interface CharacterDef {
   signature: string[];
 }
 
-const SKINS = [0xf6d5bd, 0xeab894, 0xcf966f, 0xa06d4b, 0x70472f];
-const SHIRTS = [0x2a9d8f, 0xe76f51, 0x264653, 0xe9c46a, 0x6a4c93, 0x1982c4, 0x8ac926, 0xff595e, 0xf4a261, 0x3a86ff, 0xd62828, 0x43aa8b, 0xb5179e, 0x577590];
-const PANTS = [0x22223b, 0x3d405b, 0x4a4e69, 0x2b2d42, 0x5c4033, 0x1d3557, 0x6b705c];
-const HAIR_COLORS = [0x2b1d14, 0x5a3a22, 0xa0662d, 0xd9b36b, 0x8a8a8a, 0xe8e8e8, 0xb33a3a, 0x111111];
 
 const NAMES_M = ['Gigi', 'Tonino', 'Marcello', 'Ezio', 'Renato', 'Fabrizio', 'Sandro', 'Mimmo', 'Pino', 'Claudio', 'Walter', 'Enzo', 'Brando', 'Furio', 'Osvaldo', 'Romolo', 'Nicola', 'Gianni'];
 const NAMES_F = ['Loredana', 'Pina', 'Carla', 'Mirella', 'Tiziana', 'Giusy', 'Ornella', 'Simona', 'Dalila', 'Wanda', 'Rita', 'Fiorella', 'Agata', 'Serena', 'Nives', 'Marisa', 'Teresa', 'Lucia'];
@@ -106,7 +151,7 @@ export const ICONIC: CharacterDef[] = [
     temper: 'imperturbabile',
     tic: 'si aggiusta gli occhiali',
     tell: 'gli occhiali si appannano',
-    look: { skin: SKINS[1], shirt: 0x6b4f3a, pants: 0x3d405b, hair: 0, hairColor: 0x8a8a8a, accessory: 1, height: 1.02 },
+    look: { species: 'gufo', color: 0x8b5e3c, color2: 0xe8c9a0, accessory: 1, height: 1.02 },
     iconic: true,
     signature: [
       'Ho aperto un negozio di orologi. Ma gli affari vanno a rilento: lancette.',
@@ -126,7 +171,7 @@ export const ICONIC: CharacterDef[] = [
     temper: 'esagerato',
     tic: 'si sventola con la mano',
     tell: 'le spalle ballano',
-    look: { skin: SKINS[2], shirt: 0xd62828, pants: 0x22223b, hair: 5, hairColor: 0x2b1d14, accessory: 0, height: 0.95 },
+    look: { species: 'gatto', color: 0xf4a261, color2: 0xfff1dc, accessory: 4, height: 0.95 },
     iconic: true,
     signature: [
       'Aò {T}, sei così serio che pari er vigile de piazza Venezia ar primo giorno.',
@@ -146,7 +191,7 @@ export const ICONIC: CharacterDef[] = [
     temper: 'chiacchierone',
     tic: 'fa stretching',
     tell: 'la pancia sobbalza',
-    look: { skin: SKINS[0], shirt: 0xffbe0b, pants: 0x1d3557, hair: 2, hairColor: 0xa0662d, accessory: 0, height: 1.08 },
+    look: { species: 'polpo', color: 0xef6f6c, color2: 0xffc2c0, accessory: 3, height: 1.08 },
     iconic: true,
     signature: [
       '*{A} si piega all\'indietro come un ponte e saluta {T} da sotto*',
@@ -165,7 +210,7 @@ export const ICONIC: CharacterDef[] = [
     temper: 'timido',
     tic: 'canticchia a bocca chiusa',
     tell: 'le scappa una nota acuta',
-    look: { skin: SKINS[3], shirt: 0xb5179e, pants: 0x2b2d42, hair: 3, hairColor: 0xb33a3a, accessory: 5, height: 0.97 },
+    look: { species: 'rana', color: 0x6cc551, color2: 0xd6f5b8, accessory: 5, height: 0.97 },
     iconic: true,
     signature: [
       '♪ {T}, non fare quella faaaccia, che sembri una focaaaccia ♪',
@@ -195,14 +240,13 @@ export function generateCharacter(usedNames: Set<string>): CharacterDef {
   const style = pick(STYLES);
   const [weakTo, strongVs] = otherStyles(style, 2);
   const temper = pick(Object.keys(TEMPER) as Temper[]);
-  const hairOpts = gender === 'm' ? [0, 1, 1, 2, 4] : [1, 3, 3, 4, 5];
+  const species = pick(Object.keys(SPECIES_COLORS) as Species[]);
+  const [color, color2] = pick(SPECIES_COLORS[species]);
   const look: Look = {
-    skin: pick(SKINS),
-    shirt: pick(SHIRTS),
-    pants: pick(PANTS),
-    hair: pick(hairOpts),
-    hairColor: pick(HAIR_COLORS),
-    accessory: Math.random() < 0.55 ? pick([1, 2, 3, 4, 5].filter((a) => gender === 'm' || a !== 3)) : 0,
+    species,
+    color,
+    color2,
+    accessory: Math.random() < 0.5 ? pick([1, 2, 3, 4, 5]) : 0,
     height: rand(0.92, 1.06),
   };
   return {
@@ -246,7 +290,7 @@ export function playerDef(name: string): CharacterDef {
     temper: 'permaloso',
     tic: '',
     tell: '',
-    look: { skin: SKINS[1], shirt: 0x00b4d8, pants: 0x22223b, hair: 1, hairColor: 0x2b1d14, accessory: 0, height: 1 },
+    look: { species: 'pinguino', color: 0x22252e, color2: 0xffffff, accessory: 4, height: 1 },
     iconic: false,
     signature: [],
   };

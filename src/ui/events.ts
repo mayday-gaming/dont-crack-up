@@ -1,0 +1,6 @@
+export type UiEvent =
+  | { type: 'feed'; who: string; text: string; color: number; prio: number; ms: number }
+  | { type: 'ticker'; text: string }
+  | { type: 'banner'; text: string; color: string };
+
+export type ActionId = 's0' | 's1' | 's2' | 'faccia' | 'imitazione' | 'extra';

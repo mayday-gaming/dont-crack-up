@@ -1,141 +1,399 @@
 import Phaser from 'phaser';
-import type { Look } from '../data/characters';
+import type { Look, Species } from '../data/characters';
 
 export const CHAR_W = 48;
 export const CHAR_H = 84;
+const RES = 2; // texture a doppia risoluzione
 
-/** Disegna un personaggio a strati e lo salva come texture. */
-export function makeCharTexture(scene: Phaser.Scene, key: string, look: Look, mouth: 'flat' | 'smile' | 'laugh' = 'flat') {
-  if (scene.textures.exists(key)) scene.textures.remove(key);
-  const g = scene.make.graphics({ x: 0, y: 0 }, false);
-  const hx = 24;
-  const hy = 23;
+type Mood = 'flat' | 'smile' | 'laugh';
+type G = Phaser.GameObjects.Graphics;
 
-  // gambe e scarpe
-  g.fillStyle(look.pants);
-  g.fillRect(16, 58, 7, 20);
-  g.fillRect(25, 58, 7, 20);
-  g.fillStyle(0x1b1b1b);
-  g.fillRoundedRect(13, 75, 11, 6, 2);
-  g.fillRoundedRect(24, 75, 11, 6, 2);
+function shade(c: number, f: number) {
+  const r = Math.min(255, Math.round(((c >> 16) & 255) * f));
+  const g = Math.min(255, Math.round(((c >> 8) & 255) * f));
+  const b = Math.min(255, Math.round((c & 255) * f));
+  return (r << 16) | (g << 8) | b;
+}
 
-  // capelli dietro (lunghi)
-  if (look.hair === 3) {
-    g.fillStyle(look.hairColor);
-    g.fillRoundedRect(hx - 13, hy - 9, 26, 30, 9);
-  }
-
-  // corpo e braccia
-  g.fillStyle(look.shirt);
-  g.fillRoundedRect(12, 34, 24, 28, 7);
-  g.fillRoundedRect(6, 36, 8, 21, 4);
-  g.fillRoundedRect(34, 36, 8, 21, 4);
-  g.fillStyle(0xffffff, 0.12);
-  g.fillRoundedRect(14, 36, 8, 22, 4);
-
-  // mani, collo, testa
-  g.fillStyle(look.skin);
-  g.fillCircle(10, 58, 3.8);
-  g.fillCircle(38, 58, 3.8);
-  g.fillRect(hx - 3, 30, 6, 6);
-  g.fillCircle(hx, hy, 11);
-
-  // capelli davanti
-  g.fillStyle(look.hairColor);
-  switch (look.hair) {
-    case 1: // corti
-      g.fillEllipse(hx, hy - 7, 23, 10);
-      g.fillRect(hx - 11, hy - 8, 3, 7);
-      g.fillRect(hx + 8, hy - 8, 3, 7);
-      break;
-    case 2: // ciuffo
-      g.fillEllipse(hx + 2, hy - 11, 26, 12);
-      g.fillEllipse(hx + 8, hy - 14, 12, 8);
-      break;
-    case 3: // lunghi
-      g.fillEllipse(hx, hy - 7, 24, 11);
-      break;
-    case 4: // ricci
-      for (let i = 0; i < 7; i++) {
-        const a = Math.PI + (i / 6) * Math.PI;
-        g.fillCircle(hx + Math.cos(a) * 10, hy - 2 + Math.sin(a) * 10, 5);
-      }
-      break;
-    case 5: // chignon
-      g.fillEllipse(hx, hy - 7, 23, 10);
-      g.fillCircle(hx, hy - 15, 6);
-      break;
-    default: // calvo: riflesso
-      g.fillStyle(0xffffff, 0.25);
-      g.fillEllipse(hx - 4, hy - 7, 7, 4);
-  }
-
-  // occhi
-  g.fillStyle(0x161616);
-  if (mouth === 'laugh') {
-    g.lineStyle(1.8, 0x161616);
-    g.beginPath();
-    g.arc(hx - 4, hy + 1, 2.4, Math.PI * 1.1, Math.PI * 1.9);
-    g.strokePath();
-    g.beginPath();
-    g.arc(hx + 4, hy + 1, 2.4, Math.PI * 1.1, Math.PI * 1.9);
-    g.strokePath();
-  } else {
-    g.fillCircle(hx - 4, hy, 1.7);
-    g.fillCircle(hx + 4, hy, 1.7);
-  }
-  // bocca
-  if (mouth === 'laugh') {
-    g.fillStyle(0x5a1a1a);
-    g.fillEllipse(hx, hy + 6, 9, 6);
+/** Occhi e bocca, uguali per tutte le specie: è la faccia (seria) che conta. */
+function face(g: G, cx: number, cy: number, mood: Mood, opt: { gap?: number; eye?: number; big?: boolean; mouthDy?: number } = {}) {
+  const gap = opt.gap ?? 4.5;
+  const er = opt.eye ?? 1.8;
+  const my = cy + (opt.mouthDy ?? 6);
+  if (opt.big) {
     g.fillStyle(0xffffff);
-    g.fillRect(hx - 4, hy + 3.5, 8, 1.6);
-  } else if (mouth === 'smile') {
-    g.lineStyle(1.6, 0x5a2a2a);
-    g.beginPath();
-    g.arc(hx, hy + 3, 4, Math.PI * 0.15, Math.PI * 0.85);
-    g.strokePath();
-  } else {
-    g.lineStyle(1.6, 0x5a2a2a);
-    g.lineBetween(hx - 3, hy + 6, hx + 3, hy + 6);
+    g.fillCircle(cx - gap, cy, er + 2.6);
+    g.fillCircle(cx + gap, cy, er + 2.6);
   }
+  if (mood === 'laugh') {
+    g.lineStyle(1.9, 0x161616);
+    for (const s of [-1, 1]) {
+      g.beginPath();
+      g.arc(cx + s * gap, cy + 1, er + 0.8, Math.PI * 1.1, Math.PI * 1.9);
+      g.strokePath();
+    }
+    g.fillStyle(0x5a1a1a);
+    g.fillEllipse(cx, my, 9, 6.5);
+    g.fillStyle(0xff8fa3);
+    g.fillEllipse(cx, my + 1.6, 5, 2.4);
+  } else {
+    g.fillStyle(0x161616);
+    g.fillCircle(cx - gap, cy, er);
+    g.fillCircle(cx + gap, cy, er);
+    g.fillStyle(0xffffff);
+    g.fillCircle(cx - gap + 0.6, cy - 0.6, er * 0.35);
+    g.fillCircle(cx + gap + 0.6, cy - 0.6, er * 0.35);
+    g.lineStyle(1.7, 0x3a1a1a);
+    if (mood === 'smile') {
+      g.beginPath();
+      g.arc(cx, my - 3, 4, Math.PI * 0.15, Math.PI * 0.85);
+      g.strokePath();
+    } else g.lineBetween(cx - 3, my, cx + 3, my);
+  }
+}
 
-  // accessori
-  switch (look.accessory) {
+interface Anchor {
+  fx: number; // centro faccia
+  fy: number;
+  top: number; // sommità della testa
+  neck: number; // y del collo (papillon)
+  headR: number;
+}
+
+function feet(g: G, color: number, y = 78, spread = 6) {
+  g.fillStyle(color);
+  g.fillEllipse(24 - spread, y, 10, 5);
+  g.fillEllipse(24 + spread, y, 10, 5);
+}
+
+function body(g: G, look: Look, y0: number, h: number, w = 24) {
+  g.fillStyle(look.color);
+  g.fillRoundedRect(24 - w / 2, y0, w, h, 9);
+  g.fillStyle(look.color2, 0.9);
+  g.fillEllipse(24, y0 + h * 0.55, w * 0.6, h * 0.6);
+}
+
+const DRAW: Record<Species, (g: G, l: Look, m: Mood) => Anchor> = {
+  gatto(g, l, m) {
+    g.lineStyle(4, l.color);
+    g.beginPath();
+    g.arc(40, 62, 9, Math.PI * 0.5, Math.PI * 1.6, true);
+    g.strokePath();
+    body(g, l, 44, 34);
+    feet(g, shade(l.color, 0.8));
+    g.fillStyle(l.color);
+    g.fillTriangle(12, 26, 15, 9, 22, 19);
+    g.fillTriangle(36, 26, 33, 9, 26, 19);
+    g.fillStyle(0xff9fb2);
+    g.fillTriangle(14.5, 22, 16, 13, 20, 19);
+    g.fillTriangle(33.5, 22, 32, 13, 28, 19);
+    g.fillStyle(l.color);
+    g.fillCircle(24, 30, 13);
+    g.lineStyle(1, 0x222222, 0.6);
+    g.lineBetween(10, 33, 17, 34);
+    g.lineBetween(38, 33, 31, 34);
+    face(g, 24, 29, m);
+    g.fillStyle(0xff7f9b);
+    g.fillTriangle(22.5, 32, 25.5, 32, 24, 33.8);
+    return { fx: 24, fy: 29, top: 14, neck: 44, headR: 13 };
+  },
+  cane(g, l, m) {
+    body(g, l, 44, 34);
+    feet(g, shade(l.color, 0.8));
+    g.fillStyle(l.color);
+    g.fillCircle(24, 30, 13);
+    g.fillStyle(shade(l.color, 0.6));
+    g.fillEllipse(11, 31, 8, 17);
+    g.fillEllipse(37, 31, 8, 17);
+    g.fillStyle(l.color2);
+    g.fillEllipse(24, 36, 14, 9);
+    face(g, 24, 27, m, { mouthDy: 12 });
+    g.fillStyle(0x1b1b1b);
+    g.fillEllipse(24, 33, 6, 4);
+    return { fx: 24, fy: 27, top: 17, neck: 44, headR: 13 };
+  },
+  orso(g, l, m) {
+    body(g, l, 42, 36, 30);
+    feet(g, shade(l.color, 0.75), 78, 8);
+    g.fillStyle(l.color);
+    g.fillCircle(12, 18, 6);
+    g.fillCircle(36, 18, 6);
+    g.fillStyle(l.color2);
+    g.fillCircle(12, 18, 3);
+    g.fillCircle(36, 18, 3);
+    g.fillStyle(l.color);
+    g.fillCircle(24, 30, 14);
+    g.fillStyle(l.color2);
+    g.fillEllipse(24, 36, 13, 9);
+    face(g, 24, 27, m, { mouthDy: 12 });
+    g.fillStyle(0x1b1b1b);
+    g.fillEllipse(24, 33, 5, 3.5);
+    return { fx: 24, fy: 27, top: 16, neck: 42, headR: 14 };
+  },
+  coniglio(g, l, m) {
+    body(g, l, 48, 30);
+    feet(g, shade(l.color, 0.85), 78, 7);
+    g.fillStyle(l.color);
+    g.fillRoundedRect(14, 2, 7, 26, 3.5);
+    g.fillRoundedRect(27, 2, 7, 26, 3.5);
+    g.fillStyle(0xff9fb2);
+    g.fillRoundedRect(16, 5, 3, 19, 1.5);
+    g.fillRoundedRect(29, 5, 3, 19, 1.5);
+    g.fillStyle(l.color);
+    g.fillCircle(24, 36, 12);
+    face(g, 24, 34, m);
+    if (m !== 'laugh') {
+      g.fillStyle(0xffffff);
+      g.fillRect(22.5, 41, 3, 3);
+    }
+    return { fx: 24, fy: 34, top: 24, neck: 48, headR: 12 };
+  },
+  rana(g, l, m) {
+    g.fillStyle(shade(l.color, 0.8));
+    g.fillEllipse(12, 76, 14, 6);
+    g.fillEllipse(36, 76, 14, 6);
+    g.fillStyle(l.color);
+    g.fillEllipse(24, 60, 32, 34);
+    g.fillStyle(l.color2);
+    g.fillEllipse(24, 64, 20, 22);
+    g.fillStyle(l.color);
+    g.fillEllipse(24, 44, 38, 26);
+    g.fillCircle(15, 34, 7.5);
+    g.fillCircle(33, 34, 7.5);
+    face(g, 24, 34, m, { gap: 9, eye: 2.4, big: true, mouthDy: 14 });
+    return { fx: 24, fy: 34, top: 26, neck: 56, headR: 17 };
+  },
+  pinguino(g, l, m) {
+    feet(g, 0xf4a261, 79, 6);
+    g.fillStyle(l.color);
+    g.fillEllipse(24, 52, 30, 52);
+    g.fillEllipse(8, 56, 7, 20);
+    g.fillEllipse(40, 56, 7, 20);
+    g.fillStyle(0xffffff);
+    g.fillEllipse(24, 58, 20, 36);
+    g.fillEllipse(24, 34, 18, 14);
+    face(g, 24, 32, m, { mouthDy: 9 });
+    g.fillStyle(0xf4a261);
+    g.fillTriangle(20.5, 36, 27.5, 36, 24, 40.5);
+    return { fx: 24, fy: 32, top: 26, neck: 44, headR: 12 };
+  },
+  gufo(g, l, m) {
+    feet(g, 0xe9c46a, 79, 5);
+    g.fillStyle(l.color);
+    g.fillEllipse(24, 50, 32, 54);
+    g.fillTriangle(9, 30, 12, 14, 19, 26);
+    g.fillTriangle(39, 30, 36, 14, 29, 26);
+    g.fillStyle(l.color2);
+    g.fillEllipse(24, 60, 20, 26);
+    g.fillStyle(0xfff3c4);
+    g.fillCircle(17.5, 36, 7);
+    g.fillCircle(30.5, 36, 7);
+    face(g, 24, 36, m, { gap: 6.5, eye: 2.6, mouthDy: 9 });
+    g.fillStyle(0xe9a23b);
+    g.fillTriangle(22, 41, 26, 41, 24, 45);
+    return { fx: 24, fy: 36, top: 24, neck: 48, headR: 15 };
+  },
+  polpo(g, l, m) {
+    g.fillStyle(shade(l.color, 0.85));
+    for (let i = 0; i < 5; i++) {
+      const x = 10 + i * 7;
+      g.fillRoundedRect(x - 3, 52, 6, 24 + (i % 2) * 3, 3);
+      g.fillCircle(x + (i % 2 ? 2 : -2), 76 + (i % 2) * 3, 3.2);
+    }
+    g.fillStyle(l.color);
+    g.fillEllipse(24, 40, 34, 36);
+    g.fillStyle(l.color2, 0.8);
+    g.fillCircle(14, 30, 2.5);
+    g.fillCircle(33, 27, 2);
+    g.fillCircle(30, 48, 1.8);
+    face(g, 24, 42, m, { gap: 6, eye: 2.4, big: true });
+    return { fx: 24, fy: 42, top: 22, neck: 56, headR: 17 };
+  },
+  robot(g, l, m) {
+    g.fillStyle(0x555b66);
+    g.fillRect(16, 64, 6, 13);
+    g.fillRect(26, 64, 6, 13);
+    feet(g, 0x333840, 78, 6);
+    g.fillStyle(l.color);
+    g.fillRoundedRect(12, 42, 24, 24, 4);
+    g.fillStyle(l.color2);
+    g.fillRect(17, 48, 14, 6);
+    g.fillStyle(0xef476f);
+    g.fillCircle(20, 58, 1.8);
+    g.fillStyle(0x80ed99);
+    g.fillCircle(28, 58, 1.8);
+    g.fillStyle(shade(l.color, 0.8));
+    g.fillRect(6, 44, 5, 16);
+    g.fillRect(37, 44, 5, 16);
+    g.lineStyle(2, 0x777777);
+    g.lineBetween(24, 14, 24, 6);
+    g.fillStyle(0xef476f);
+    g.fillCircle(24, 5, 3);
+    g.fillStyle(l.color);
+    g.fillRoundedRect(10, 14, 28, 26, 5);
+    g.fillStyle(0x1b2430);
+    g.fillRoundedRect(13, 18, 22, 17, 3);
+    // faccia digitale
+    g.fillStyle(0x56cfe1);
+    if (m === 'laugh') {
+      g.fillRect(16, 22, 5, 1.8);
+      g.fillRect(27, 22, 5, 1.8);
+      g.fillRect(19, 28, 10, 4);
+    } else {
+      g.fillRect(17, 21, 4, 4);
+      g.fillRect(27, 21, 4, 4);
+      if (m === 'smile') {
+        g.fillRect(19, 30, 10, 1.8);
+        g.fillRect(18, 28.5, 2, 2);
+        g.fillRect(28, 28.5, 2, 2);
+      } else g.fillRect(19, 30, 10, 1.8);
+    }
+    return { fx: 24, fy: 23, top: 14, neck: 42, headR: 14 };
+  },
+  alieno(g, l, m) {
+    body(g, l, 46, 30, 18);
+    feet(g, shade(l.color, 0.8), 78, 5);
+    g.lineStyle(1.8, shade(l.color, 0.7));
+    g.lineBetween(18, 16, 13, 4);
+    g.lineBetween(30, 16, 35, 4);
+    g.fillStyle(0xffd166);
+    g.fillCircle(13, 4, 2.8);
+    g.fillCircle(35, 4, 2.8);
+    g.fillStyle(l.color);
+    g.fillEllipse(24, 30, 30, 30);
+    if (m === 'laugh') face(g, 24, 30, m, { gap: 6.5 });
+    else {
+      g.fillStyle(0x111111);
+      g.fillEllipse(17.5, 29, 8, 11);
+      g.fillEllipse(30.5, 29, 8, 11);
+      g.fillStyle(0xffffff);
+      g.fillCircle(19, 26, 1.6);
+      g.fillCircle(32, 26, 1.6);
+      g.lineStyle(1.5, 0x1a1a1a);
+      if (m === 'smile') {
+        g.beginPath();
+        g.arc(24, 34, 3, Math.PI * 0.15, Math.PI * 0.85);
+        g.strokePath();
+      } else g.lineBetween(22, 38, 26, 38);
+    }
+    return { fx: 24, fy: 29, top: 15, neck: 46, headR: 15 };
+  },
+  fantasma(g, l, m) {
+    g.fillStyle(l.color, 0.95);
+    g.fillCircle(24, 32, 16);
+    g.fillRect(8, 32, 32, 36);
+    for (let i = 0; i < 4; i++) g.fillCircle(12 + i * 8, 68, 4.2);
+    g.fillStyle(0xff9fb2, 0.5);
+    g.fillCircle(14, 38, 3);
+    g.fillCircle(34, 38, 3);
+    if (m === 'laugh') face(g, 24, 32, m, { gap: 6 });
+    else {
+      g.fillStyle(0x161616);
+      g.fillEllipse(18, 31, 5, 8);
+      g.fillEllipse(30, 31, 5, 8);
+      g.fillStyle(0x161616);
+      if (m === 'smile') {
+        g.lineStyle(1.7, 0x161616);
+        g.beginPath();
+        g.arc(24, 36, 4, Math.PI * 0.15, Math.PI * 0.85);
+        g.strokePath();
+      } else g.fillEllipse(24, 41, 5, 3);
+    }
+    return { fx: 24, fy: 31, top: 16, neck: 50, headR: 16 };
+  },
+  fungo(g, l, m) {
+    feet(g, shade(l.color2, 0.75), 79, 6);
+    g.fillStyle(l.color2);
+    g.fillRoundedRect(13, 38, 22, 40, 9);
+    g.fillStyle(l.color);
+    g.fillEllipse(24, 32, 46, 30);
+    g.fillStyle(0xffffff);
+    g.fillCircle(13, 30, 4);
+    g.fillCircle(25, 23, 4.5);
+    g.fillCircle(35, 31, 3.5);
+    g.fillCircle(20, 37, 2.2);
+    face(g, 24, 52, m);
+    return { fx: 24, fy: 52, top: 17, neck: 64, headR: 20 };
+  },
+  dinosauro(g, l, m) {
+    g.fillStyle(l.color);
+    g.fillTriangle(30, 60, 46, 74, 30, 72);
+    body(g, l, 42, 36, 26);
+    feet(g, shade(l.color, 0.75), 78, 7);
+    g.fillStyle(l.color2);
+    for (let i = 0; i < 4; i++) g.fillTriangle(34, 22 + i * 10, 40, 26 + i * 10, 34, 30 + i * 10);
+    g.fillStyle(l.color);
+    g.fillRoundedRect(10, 16, 28, 26, 11);
+    g.fillStyle(shade(l.color, 0.7));
+    g.fillCircle(14, 34, 1.3);
+    g.fillCircle(18, 34, 1.3);
+    face(g, 24, 25, m, { mouthDy: 9 });
+    return { fx: 24, fy: 25, top: 16, neck: 42, headR: 13 };
+  },
+  maiale(g, l, m) {
+    body(g, l, 44, 34, 28);
+    feet(g, shade(l.color, 0.7), 78, 7);
+    g.fillStyle(shade(l.color, 0.85));
+    g.fillTriangle(11, 22, 14, 12, 21, 19);
+    g.fillTriangle(37, 22, 34, 12, 27, 19);
+    g.fillStyle(l.color);
+    g.fillCircle(24, 31, 14);
+    face(g, 24, 26, m, { mouthDy: 15 });
+    g.fillStyle(shade(l.color, 0.8));
+    g.fillEllipse(24, 33, 12, 8);
+    g.fillStyle(0x7a3b4a);
+    g.fillEllipse(21.5, 33, 2.4, 3.2);
+    g.fillEllipse(26.5, 33, 2.4, 3.2);
+    return { fx: 24, fy: 26, top: 17, neck: 44, headR: 14 };
+  },
+};
+
+function accessory(g: G, a: Anchor, kind: number) {
+  switch (kind) {
     case 1: // occhiali
       g.lineStyle(1.5, 0x111111);
-      g.strokeCircle(hx - 4, hy, 3.6);
-      g.strokeCircle(hx + 4, hy, 3.6);
-      g.lineBetween(hx - 0.5, hy, hx + 0.5, hy);
+      g.strokeCircle(a.fx - 4.5, a.fy, 3.8);
+      g.strokeCircle(a.fx + 4.5, a.fy, 3.8);
+      g.lineBetween(a.fx - 0.7, a.fy, a.fx + 0.7, a.fy);
       break;
-    case 2: // cappello
+    case 2: // cappello a cilindro
       g.fillStyle(0x1b1b1b);
-      g.fillRect(hx - 13, hy - 11, 26, 3);
-      g.fillRect(hx - 8, hy - 21, 16, 11);
+      g.fillRect(a.fx - 10, a.top - 1, 20, 3);
+      g.fillRect(a.fx - 6.5, a.top - 12, 13, 12);
       g.fillStyle(0xd62828);
-      g.fillRect(hx - 8, hy - 13, 16, 2);
+      g.fillRect(a.fx - 6.5, a.top - 4, 13, 2);
       break;
-    case 3: // baffi
-      g.fillStyle(look.hairColor === 0xe8e8e8 ? 0xcccccc : look.hairColor);
-      g.fillEllipse(hx - 3, hy + 4, 7, 3);
-      g.fillEllipse(hx + 3, hy + 4, 7, 3);
+    case 3: // cappellino da festa
+      g.fillStyle(0xff70a6);
+      g.fillTriangle(a.fx - 6, a.top + 1, a.fx + 6, a.top + 1, a.fx + 1, a.top - 14);
+      g.fillStyle(0xffd166);
+      g.fillCircle(a.fx + 1, a.top - 14, 2.5);
       break;
     case 4: // papillon
       g.fillStyle(0xd62828);
-      g.fillTriangle(hx, 35, hx - 6, 32, hx - 6, 38);
-      g.fillTriangle(hx, 35, hx + 6, 32, hx + 6, 38);
+      g.fillTriangle(a.fx, a.neck + 1, a.fx - 6, a.neck - 2, a.fx - 6, a.neck + 4);
+      g.fillTriangle(a.fx, a.neck + 1, a.fx + 6, a.neck - 2, a.fx + 6, a.neck + 4);
+      g.fillCircle(a.fx, a.neck + 1, 1.6);
       break;
     case 5: // cuffie
       g.lineStyle(2.5, 0x222222);
       g.beginPath();
-      g.arc(hx, hy, 12, Math.PI, 0);
+      g.arc(a.fx, a.fy, a.headR, Math.PI * 1.05, Math.PI * 1.95);
       g.strokePath();
       g.fillStyle(0x222222);
-      g.fillRoundedRect(hx - 14, hy - 3, 5, 8, 2);
-      g.fillRoundedRect(hx + 9, hy - 3, 5, 8, 2);
+      g.fillRoundedRect(a.fx - a.headR - 3, a.fy - 4, 5, 9, 2);
+      g.fillRoundedRect(a.fx + a.headR - 2, a.fy - 4, 5, 9, 2);
       break;
   }
+}
 
-  g.generateTexture(key, CHAR_W, CHAR_H);
+/** Disegna una creatura e la salva come texture. */
+export function makeCharTexture(scene: Phaser.Scene, key: string, look: Look, mood: Mood = 'flat') {
+  if (scene.textures.exists(key)) scene.textures.remove(key);
+  const g = scene.make.graphics({ x: 0, y: 0 }, false);
+  g.scaleCanvas(RES, RES);
+  const a = DRAW[look.species](g, look, mood);
+  accessory(g, a, look.accessory);
+  g.generateTexture(key, CHAR_W * RES, CHAR_H * RES);
   g.destroy();
 }

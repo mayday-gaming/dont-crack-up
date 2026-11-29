@@ -3,6 +3,7 @@ import { type CharacterDef, STYLE_COLOR, TEMPER } from '../data/characters';
 import type { PropDef } from '../data/jokes';
 import { makeCharTexture } from '../render/charTexture';
 import { toScreen, type Pt } from '../systems/iso';
+import { FONT } from '../layout';
 
 export class Contestant {
   scene: Phaser.Scene;
@@ -54,15 +55,17 @@ export class Contestant {
 
     const shadow = scene.add.ellipse(0, 0, 34, 12, 0x000000, 0.35);
     this.ring = scene.add.ellipse(0, 0, 44, 18).setStrokeStyle(2.5, isPlayer ? 0x00e5ff : 0xffd166).setVisible(isPlayer);
-    this.sprite = scene.add.image(0, 2, `${this.texKey}-flat`).setOrigin(0.5, 1).setScale(0.9, 0.9 * def.look.height);
-    this.sprite.setInteractive({ useHandCursor: !isPlayer, pixelPerfect: false });
+    this.sprite = scene.add.image(0, 2, `${this.texKey}-flat`).setOrigin(0.5, 1).setScale(0.45, 0.45 * def.look.height);
+    // area di tocco generosa: si tocca col dito, non col mouse
+    this.sprite.setInteractive(new Phaser.Geom.Rectangle(-24, -10, 144, 190), Phaser.Geom.Rectangle.Contains);
     this.sprite.setData('contestant', this);
 
     const top = -this.sprite.displayHeight - 4;
     this.label = scene.add
-      .text(0, top - 10, isPlayer ? `${def.name} (tu)` : def.name.split(' ')[0], {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '11px',
+      .text(0, top - 10, isPlayer ? 'TU' : def.name.split(' ')[0], {
+        fontFamily: FONT,
+        fontSize: '13px',
+        fontStyle: 'bold',
         color: isPlayer ? '#7ff6ff' : '#ffffff',
         stroke: '#000000',
         strokeThickness: 3,
@@ -114,7 +117,7 @@ export class Contestant {
     if (this.bubble) {
       const h = this.bubbleHalf;
       this.bubble.setPosition(
-        Phaser.Math.Clamp(this.container.x, h, 960 - h),
+        Phaser.Math.Clamp(this.container.x, h + 60, 900 - h),
         Math.max(this.bubbleH + 4, this.container.y - this.sprite.displayHeight - 22),
       );
     }
@@ -178,11 +181,11 @@ export class Contestant {
 
   say(text: string, ms: number, color = 0xffffff) {
     this.clearBubble();
-    const maxW = 220;
+    const maxW = 300;
     const t = this.scene.add
       .text(0, 0, text, {
-        fontFamily: 'Arial, sans-serif',
-        fontSize: '13px',
+        fontFamily: FONT,
+        fontSize: '16px',
         color: '#1b1b1b',
         wordWrap: { width: maxW - 16 },
         align: 'center',

@@ -27,7 +27,7 @@ export const TEMPLATES: Record<Style, string[]> = {
     '{T}, ti devo dire una cosa: {sogg} ti saluta. E rivuole indietro la padella.',
     'Ho insegnato a {sogg} a fare la ruota. Adesso non si ferma più.',
     'Ultima ora: {sogg} è stato visto {luogo} mentre ballava il tango con un\'anguria.',
-    'Ho chiamato il mio criceto "Wi-Fi". Quando scappa nessuno lo trova più.',
+    'Ho chiamato il mio criceto "Wi-Fi". Quando scappa, in casa girano tutti col telefono alzato.',
   ],
   cinico: [
     '{T}, la tua faccia seria mi ricorda {sogg}: nessuno ha mai capito a cosa serve.',
@@ -63,7 +63,7 @@ export const TEMPLATES: Record<Style, string[]> = {
   parole: [],
   romanesco: [
     'Aò {T}, c\'hai \'na faccia così seria che pare che te devono interrogà.',
-    '{sogg} {luogo}? Ma che stamo a fa\', er circo?',
+    'Aò {T}, te lo dico co\' affetto: c\'hai la faccia de uno che ha perso er tram. E pure l\'autista.',
     'Io {luogo} ce so\' annato \'na vorta sola. E me so\' perso. Ner parcheggio.',
     'Daje {T}, ride! Che tanto la vita è come \'na pizza: o te la magni o se fredda.',
     'Mi\' nonna diceva: chi ride se rilassa, chi nun ride paga er conto.',
@@ -95,13 +95,12 @@ export const ONELINERS: Partial<Record<Style, string[]>> = {
     'Qual è il colmo per un elettricista? Restare senza parole... e senza corrente.',
     'Che cosa fa una mucca sull\'altalena? Il latte frullato.',
     'Il colmo per un sarto? Perdere il filo del discorso.',
-    'Che cosa fa un gatto in banca? Il conto... alla rovescia delle crocchette.',
     'Sai come si chiama un boomerang che non torna? Un bastone.',
     'Il colmo per un fotografo? Non avere mai un momento di sviluppo.',
     'Che cosa fa un pomodoro in sauna? Diventa salsa.',
   ],
   cinico: [
-    'Il lunedì è come {sogg}: arriva sempre quando meno te lo aspetti. Cioè ogni lunedì.',
+    'Dicono che ridere allunghi la vita. Infatti qui dentro siamo tutti a rischio.',
   ],
   demenziale: [
     'Ho venduto il mio aspirapolvere. Raccoglieva solo polvere.',
