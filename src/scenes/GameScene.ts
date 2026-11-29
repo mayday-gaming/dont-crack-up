@@ -81,6 +81,7 @@ export class GameScene extends Phaser.Scene {
   hostBusy = false;
   frozen = false;
   hostN = 0;
+  frozenFor = 0;
   // rientro
   playerOut = false;
   reentryUsed = false;
@@ -217,7 +218,22 @@ export class GameScene extends Phaser.Scene {
   }
 
   pitchOf(c: Contestant) {
-    return SPECIES_PITCH[c.def.look.species] ?? 1;
+    const sp = c?.def?.look?.species;
+    return sp ? (SPECIES_PITCH[sp] ?? 1) : 1;
+  }
+
+  /**
+   * Come time.delayedCall, ma un errore in un callback non può più
+   * rompere l'orologio di gioco (era la causa del blocco).
+   */
+  later(ms: number, fn: () => void) {
+    return this.time.delayedCall(ms, () => {
+      try {
+        fn();
+      } catch (e) {
+        console.error('[faccia-seria]', e);
+      }
+    });
   }
 
   // ------------------------------------------------------------ props
@@ -258,7 +274,7 @@ export class GameScene extends Phaser.Scene {
 
   respawnLater(def: J.PropDef) {
     if (def.special) return;
-    this.time.delayedCall(rand(7000, 12000), () => {
+    this.later(rand(7000, 12000), () => {
       if (!this.over) this.spawnProp(def);
     });
   }
@@ -358,7 +374,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (!actor.isPlayer) this.aiGags++;
     const hitAt = target.isPlayer ? 250 : Math.min(dur * 0.55, 2000);
-    this.time.delayedCall(hitAt, () => {
+    this.later(hitAt, () => {
       if (this.over || !actor.alive) return;
       this.hit(target, gag, actor, 1, false);
       for (const o of this.alive()) {
@@ -370,7 +386,7 @@ export class GameScene extends Phaser.Scene {
         target.cooldown = Math.min(target.cooldown, 1.2);
       }
     });
-    this.time.delayedCall(dur, () => {
+    this.later(dur, () => {
       actor.busy = false;
       if (!actor.isPlayer) this.aiGags = Math.max(0, this.aiGags - 1);
     });
@@ -399,7 +415,7 @@ export class GameScene extends Phaser.Scene {
       }
       const name = actor.alive ? actor.short : 'La regia';
       audio.alert();
-      audio.speak(gag.text, actor.def ? this.pitchOf(actor) : 1);
+      audio.speak(gag.text, this.pitchOf(actor));
       resist.start(name, gag.text, c.meter / 100, (r) => {
         if (r.factor < 0.5) audio.ding();
         else if (r.factor >= 1) audio.boing();
@@ -452,7 +468,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (by?.isPlayer) audio.applause(1.2);
     // la risata è contagiosa
-    this.time.delayedCall(500, () => {
+    this.later(500, () => {
       for (const o of this.alive()) {
         if (o === c || dist(o.pos, c.pos) > 1.5) continue;
         this.applyLaugh(o, 5 * o.temper.gain, undefined, c);
@@ -460,7 +476,7 @@ export class GameScene extends Phaser.Scene {
     });
     // entrano i conduttori
     this.hostQueue.push({ c, elim: c.warnings >= 2, by });
-    this.time.delayedCall(900, () => this.runHost());
+    this.later(900, () => this.runHost());
   }
 
   // ------------------------------------------------------------ conduttori
@@ -524,15 +540,15 @@ export class GameScene extends Phaser.Scene {
       : elim
         ? pick([`${c.short}, è la seconda risata. Mi dispiace: sei fuori!`, `Seconda ammonizione per ${c.short}. Accompagnatelo all'uscita!`]) + blame
         : pick([`Fermi tutti! ${c.short} ha riso, in ${where}. Prima ammonizione!`, `L'abbiamo visto tutti: ${name} ha ceduto. Cartellino giallo!`]) + blame;
-    this.time.delayedCall(450, () => {
-      host.say(line, 3200, 0xfff3c4);
+    this.later(450, () => {
+      host.say(line, 2600, 0xfff3c4);
       this.feed(`🎤 ${h.name}`, line, 0xffd166, 4, 3500);
       audio.speak(line, this.pitchOf(host), 1.08);
       if (elim) audio.wahwah();
       else audio.buzzer();
     });
 
-    this.time.delayedCall(3600, () => {
+    this.later(2900, () => {
       this.tweens.add({ targets: [spot, rec], alpha: 0, duration: 250, onComplete: () => (spot.destroy(), rec.destroy()) });
       this.tweens.add({ targets: host.container, scale: 0.2, alpha: 0, duration: 250, onComplete: () => host.destroy() });
       c.clearBubble();
@@ -549,7 +565,7 @@ export class GameScene extends Phaser.Scene {
       cam.pan(back.x, back.y - 40, 450, 'Sine.easeInOut', false, (_c, p) => {
         if (p >= 1) cam.startFollow(this.player.container, true, 0.12, 0.12, 0, 40);
       });
-      this.time.delayedCall(500, () => {
+      this.later(500, () => {
         this.frozen = false;
         this.hostBusy = false;
         if (this.hostQueue.length) this.runHost();
@@ -583,9 +599,9 @@ export class GameScene extends Phaser.Scene {
     const left = this.alive(true);
     if (c.isPlayer) {
       this.playerOut = true;
-      if (left.length <= 1) this.time.delayedCall(1800, () => this.endGame());
+      if (left.length <= 1) this.later(1800, () => this.endGame());
       else this.uiEvents.push({ type: 'out', canReenter: !this.reentryUsed });
-    } else if (left.length <= 1) this.time.delayedCall(1800, () => this.endGame());
+    } else if (left.length <= 1) this.later(1800, () => this.endGame());
   }
 
   /** Da eliminato chiedi alla regia di rientrare: per un minuto puoi solo far ridere. */
@@ -729,7 +745,7 @@ export class GameScene extends Phaser.Scene {
 
   playerReady() {
     const me = this.player;
-    return me.alive && !me.laughing && !me.busy && this.playerCd <= 0 && !this.playerPending && !this.over && !this.frozen;
+    return me.alive && !me.laughing && this.playerCd <= 0 && !this.playerPending && !this.over && !this.frozen;
   }
 
   /** Premi un pulsante: se il bersaglio è lontano ci vai da solo, poi parte la gag. */
@@ -776,7 +792,7 @@ export class GameScene extends Phaser.Scene {
     // da ospite le tue gag valgono un po' di più: sei la sorpresa della puntata
     if (me.isGuest) gag.power *= 1.25;
     this.performGag(me, t, gag);
-    this.playerCd = 1.5;
+    this.playerCd = 2.4;
   }
 
   // ------------------------------------------------------------ scripted scenes
@@ -802,7 +818,7 @@ export class GameScene extends Phaser.Scene {
       const next = () => {
         if (this.over) return;
         if (this.frozen) {
-          this.time.delayedCall(500, next);
+          this.later(500, next);
           return;
         }
         if (!A.alive || !B.alive || A.laughing || B.laughing) return abort();
@@ -817,10 +833,10 @@ export class GameScene extends Phaser.Scene {
         } else this.popIcon(who, '🎭');
         i++;
         if (i < sc.lines.length) {
-          this.time.delayedCall(dur * 0.85 + 150, next);
+          this.later(dur * 0.85 + 150, next);
           return;
         }
-        this.time.delayedCall(Math.min(1600, dur * 0.6), () => {
+        this.later(Math.min(1600, dur * 0.6), () => {
           if (this.over) return;
           const gag = this.gen.custom(text, `sc:${sc.title}`, sc.style, 'scena', A.who, null);
           gag.fresh = this.gen.freshness(gag);
@@ -830,7 +846,7 @@ export class GameScene extends Phaser.Scene {
             if (dist(o.pos, A.pos) <= 3.2) this.hit(o, gag, A, o === B ? 0.8 : 1, false);
           }
         });
-        this.time.delayedCall(dur, abort);
+        this.later(dur, abort);
       };
       next();
     });
@@ -894,14 +910,14 @@ export class GameScene extends Phaser.Scene {
       const dur = clamp(1500 + gline.length * 40, 2800, 6000);
       guest.say(gline, dur, 0xfff3c4);
       this.feed(`⭐ ${gname}`, gline.replace(/\*/g, ''), 0xffd166, 3, dur);
-      this.time.delayedCall(Math.min(2000, dur * 0.55), () => {
+      this.later(Math.min(2000, dur * 0.55), () => {
         if (this.over) return;
         const gag = this.gen.custom(gline, `guest:${gname}`, gstyle, 'evento', guest.who, null);
         gag.fresh = this.gen.freshness(gag);
         this.gen.record(gag);
         for (const o of this.alive()) if (dist(o.pos, guest.pos) <= 4.5) this.hit(o, gag, guest, 1, false);
       });
-      this.time.delayedCall(dur + 300, () => {
+      this.later(dur + 300, () => {
         const back = this.grid.path(guest.pos, DOOR) ?? [];
         guest.walk(back, 120, () => {
           this.tweens.add({ targets: guest.container, alpha: 0, duration: 300, onComplete: () => guest.destroy() });
@@ -917,7 +933,7 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: this.dark, alpha: 0.88, duration: 250 });
     const noises = shuffle(J.BLACKOUT_NOISES).slice(0, 3);
     noises.forEach((n, i) => {
-      this.time.delayedCall(500 + i * 900, () => {
+      this.later(500 + i * 900, () => {
         audio.pop();
         const cx = this.player.container.x + rand(-140, 140);
         const cy = this.player.container.y + rand(-160, 40);
@@ -929,7 +945,7 @@ export class GameScene extends Phaser.Scene {
         this.tweens.add({ targets: t, alpha: 0, delay: 900, duration: 400, onComplete: () => t.destroy() });
       });
     });
-    this.time.delayedCall(3600, () => {
+    this.later(3600, () => {
       this.tweens.add({ targets: this.dark, alpha: 0, duration: 300 });
       if (this.over) return;
       const gag = this.gen.custom('*al buio succede di tutto*', 'blackout', 'demenziale', 'evento', { id: 'regia', short: 'Regia' }, null, 14);
@@ -946,7 +962,7 @@ export class GameScene extends Phaser.Scene {
   regiaActor(): Contestant {
     return {
       temper: { gain: 1, decay: 1, rate: 1, power: 1, label: '', desc: '' },
-      def: { id: 'regia' },
+      def: { id: 'regia', name: 'Regia', look: { species: 'robot' } },
       short: 'La regia',
       isPlayer: false,
       alive: false,
@@ -976,7 +992,7 @@ export class GameScene extends Phaser.Scene {
     c.walk(path, 130, () => {
       c.hidden = true;
       this.tweens.add({ targets: c.container, alpha: 0, duration: 250 });
-      this.time.delayedCall(3500, () => {
+      this.later(3500, () => {
         if (this.over || !c.alive) return;
         c.hidden = false;
         c.sprite.setTint(0xffd6f5);
@@ -988,14 +1004,14 @@ export class GameScene extends Phaser.Scene {
           const dur = clamp(1500 + text.length * 38, 2800, 6000);
           c.say(text, dur);
           this.feed(`🎭 ${c.short}`, text.replace(/\*/g, ''), 0xb388eb, 3, dur);
-          this.time.delayedCall(Math.min(2000, dur * 0.55), () => {
+          this.later(Math.min(2000, dur * 0.55), () => {
             if (this.over || !c.alive) return;
             const gag = this.gen.custom(text, `cost:${cost.what}`, 'imitatore', 'evento', c.who, null, 30);
             gag.fresh = this.gen.freshness(gag);
             this.gen.record(gag);
             for (const o of this.alive()) if (o !== c && dist(o.pos, c.pos) <= 3.5) this.hit(o, gag, c, 1, false);
           });
-          this.time.delayedCall(dur, () => {
+          this.later(dur, () => {
             c.busy = false;
             c.sprite.clearTint();
           });
@@ -1057,11 +1073,30 @@ export class GameScene extends Phaser.Scene {
         this.player.alive = false;
         this.banner('Tempo scaduto!\nGrazie ospite 👋', '#ffd166');
         audio.applause(1.5);
-        this.time.delayedCall(1800, () => this.endGame());
+        this.later(1800, () => this.endGame());
       }
     }
 
-    if (this.frozen) return;
+    // rete di sicurezza: se per qualsiasi motivo la pausa dei conduttori
+    // non si chiude, dopo 7 secondi il gioco riparte comunque
+    if (this.frozen) {
+      this.frozenFor += dt;
+      if (this.frozenFor > 7) {
+        console.warn('[faccia-seria] sblocco forzato della pausa');
+        this.frozen = false;
+        this.hostBusy = false;
+        this.cameras.main.startFollow(this.player.container, true, 0.12, 0.12, 0, 40);
+        for (const c of this.cast) if (c.laughing && c.alive) {
+          c.laughing = false;
+          c.busy = false;
+          c.setMood('flat');
+          c.meter = Math.min(c.meter, 60);
+        }
+        if (this.hostQueue.length) this.runHost();
+      }
+      return;
+    }
+    this.frozenFor = 0;
     this.nextScene -= dt;
     if (this.nextScene <= 0) {
       this.nextScene = rand(24, 34);
@@ -1093,7 +1128,7 @@ export class GameScene extends Phaser.Scene {
       audio.fanfare();
       audio.applause(2.5);
     }
-    this.time.delayedCall(300, () => {
+    this.later(300, () => {
       this.scene.stop('ui');
       this.scene.start('end', { rows, playerWon, pos, time: this.elapsed, survivors: alive.length, guest: this.reentryUsed });
     });
