@@ -527,42 +527,71 @@ export class UIScene extends Phaser.Scene {
 
   // ------------------------------------------------------------ eliminato
 
-  /** Sei stato eliminato: chiedi di rientrare o guarda la classifica. */
+  /** Sei fuori: rientra come ospite, guarda la fine da spettatore o vai al risultato. */
   private showOut(canReenter: boolean) {
     this.outPanel?.destroy();
     const ph = H - PANEL_Y;
     const bg = this.add.rectangle(0, 0, W, ph, C.panel, 1).setOrigin(0).setStrokeStyle(3, 0xffd166).setInteractive();
-    const t1 = this.txt(W / 2, 34, 'Sei stato eliminato', 26, '#ef476f', true).setOrigin(0.5);
+    const t1 = this.txt(W / 2, 30, 'Sei fuori dalla stanza', 24, '#ef476f', true).setOrigin(0.5);
     const t2 = this.txt(
       W / 2,
-      76,
-      canReenter ? 'Puoi chiedere alla regia di rientrare come ospite\nper 60 secondi: non puoi ridere, solo far ridere.' : 'Grazie per aver giocato!',
-      16,
+      70,
+      canReenter
+        ? 'Puoi rientrare come ospite per 60 secondi,\noppure vedere chi vince.'
+        : 'La gara continua senza di te: guarda chi vince.',
+      15,
       '#dddddd',
     )
       .setOrigin(0.5)
       .setAlign('center');
     const parts: Phaser.GameObjects.GameObject[] = [bg, t1, t2];
-    const mk = (y: number, label: string, color: number, fn: () => void) => {
-      const b = this.add.rectangle(W / 2, y, W - 60, 74, color).setStrokeStyle(3, 0xffffff).setInteractive({ useHandCursor: true });
-      const l = this.txt(W / 2, y, label, 22, C.text, true).setOrigin(0.5);
+    const close = () => {
+      this.outPanel?.destroy();
+      this.outPanel = undefined;
+    };
+    let y = 140;
+    const mk = (label: string, sub: string, color: number, fn: () => void) => {
+      const b = this.add.rectangle(W / 2, y, W - 60, 66, color).setStrokeStyle(3, 0xffffff).setInteractive({ useHandCursor: true });
+      const l = this.txt(W / 2, y - 9, label, 20, C.text, true).setOrigin(0.5);
+      const d = this.txt(W / 2, y + 15, sub, 12, '#eeeeee').setOrigin(0.5);
       b.on('pointerdown', () => {
         audio.click();
         fn();
       });
-      parts.push(b, l);
+      parts.push(b, l, d);
+      y += 78;
     };
     if (canReenter)
-      mk(170, 'Chiedi di rientrare', 0xef476f, () => {
-        this.outPanel?.destroy();
-        this.outPanel = undefined;
+      mk('Chiedi di rientrare', 'ospite per 60 secondi: fai ridere e basta', 0xef476f, () => {
+        close();
         this.gs.requestReentry();
       });
-    mk(canReenter ? 262 : 190, 'Vedi la classifica', 0x3a2e4d, () => {
-      this.outPanel?.destroy();
-      this.outPanel = undefined;
-      this.gs.endGame();
+    mk('Guarda fino alla fine', 'la partita va avanti veloce finché qualcuno vince', 0x1d6f7a, () => {
+      close();
+      this.gs.spectate();
+      this.showSpectatorBar();
+    });
+    mk('Vai al risultato', 'vince chi ha meno cartellini adesso', 0x3a2e4d, () => {
+      close();
+      this.gs.endGame(true);
     });
     this.outPanel = this.add.container(0, PANEL_Y, parts).setDepth(31000);
+  }
+
+  /** Mentre guardi da spettatore: una barra con il pulsante per saltare alla fine. */
+  private showSpectatorBar() {
+    this.outPanel?.destroy();
+    const ph = H - PANEL_Y;
+    const bg = this.add.rectangle(0, ph - 96, W, 96, 0x0f0b15, 0.96).setOrigin(0).setStrokeStyle(2, 0x56cfe1).setInteractive();
+    const t = this.txt(16, ph - 82, 'SPETTATORE · velocità x2.5', 13, '#56cfe1', true);
+    const b = this.add.rectangle(W / 2, ph - 38, W - 60, 50, 0x3a2e4d).setStrokeStyle(2, 0xffffff).setInteractive({ useHandCursor: true });
+    const l = this.txt(W / 2, ph - 38, 'Vai subito al risultato', 18, C.text, true).setOrigin(0.5);
+    b.on('pointerdown', () => {
+      audio.click();
+      this.outPanel?.destroy();
+      this.outPanel = undefined;
+      this.gs.endGame(true);
+    });
+    this.outPanel = this.add.container(0, PANEL_Y, [bg, t, b, l]).setDepth(31000);
   }
 }

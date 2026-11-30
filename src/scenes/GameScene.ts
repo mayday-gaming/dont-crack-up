@@ -40,6 +40,18 @@ export interface RankRow {
   isPlayer: boolean;
   laughs: number;
   warnings: number;
+  look: Look;
+  out: boolean;
+}
+
+export interface EndData {
+  rows: RankRow[];
+  hasWinner: boolean;
+  byPoints: boolean;
+  playerWon: boolean;
+  pos: number;
+  time: number;
+  guest: boolean;
 }
 
 interface HostCall {
@@ -95,6 +107,10 @@ export class GameScene extends Phaser.Scene {
   diff: Difficulty = DIFFICULTIES[1];
   nextPressure = 0;
   pendingT = 0;
+  crowning = false;
+  spectating = false;
+  speed = 1;
+  private specT = 0;
   /** joystick virtuale: trascina il dito sulla stanza */
   joy = { active: false, x0: 0, y0: 0, x: 0, y: 0 };
   private down: { id: number; x: number; y: number; over: Phaser.GameObjects.GameObject[] } | null = null;
@@ -142,6 +158,12 @@ export class GameScene extends Phaser.Scene {
     this.comboN = 0;
     this.comboT = -99;
     this.lastChanceAt = 0;
+    this.crowning = false;
+    this.spectating = false;
+    this.speed = 1;
+    this.specT = 0;
+    this.tweens.timeScale = 1;
+    this.time.timeScale = 1;
     this.diff = DIFFICULTIES[(this.registry.get('difficulty') as number) ?? 1] ?? DIFFICULTIES[1];
     this.nextPressure = this.diff.grace + rand(2, 5);
 
@@ -1275,9 +1297,9 @@ export class GameScene extends Phaser.Scene {
     const left = this.alive(true);
     if (c.isPlayer) {
       this.playerOut = true;
-      if (left.length <= 1) this.later(1800, () => this.endGame());
+      if (left.length <= 1) this.later(1800, () => this.crownWinner(left[0]));
       else this.uiEvents.push({ type: 'out', canReenter: !this.reentryUsed });
-    } else if (left.length <= 1) this.later(1800, () => this.endGame());
+    } else if (left.length <= 1) this.later(1800, () => this.crownWinner(left[0]));
   }
 
   /** Da eliminato chiedi alla regia di rientrare: per un minuto puoi solo far ridere. */
@@ -1841,7 +1863,8 @@ export class GameScene extends Phaser.Scene {
 
   update(_time: number, delta: number) {
     if (this.over) return;
-    const dt = Math.min(0.1, delta / 1000);
+    const dt = Math.min(0.1, delta / 1000) * this.speed;
+    if (this.spectating) this.spectatorCam(dt);
     this.elapsed += dt;
     this.gen.now = this.elapsed;
     this.playerCd = Math.max(0, this.playerCd - dt);
@@ -1908,7 +1931,9 @@ export class GameScene extends Phaser.Scene {
         this.player.alive = false;
         this.banner('Tempo scaduto!\nGrazie, ospite', '#ffd166');
         audio.applause(1.5);
-        this.later(1800, () => this.endGame());
+        this.player.container.setVisible(false);
+        if (this.alive(true).length <= 1) this.later(1800, () => this.crownWinner(this.alive(true)[0]));
+        else this.uiEvents.push({ type: 'out', canReenter: false });
       }
     }
 
@@ -1944,28 +1969,115 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  endGame() {
+  /** Guarda la fine della partita da spettatore, accelerata. */
+  spectate() {
+    if (this.over || this.spectating) return;
+    this.spectating = true;
+    this.speed = 2.5;
+    this.tweens.timeScale = this.speed;
+    this.time.timeScale = this.speed;
+    this.specT = 0;
+    audio.stopSpeech();
+    this.banner('Spettatore\nla partita va avanti veloce', '#56cfe1');
+  }
+
+  /** Telecamera da spettatore: segue chi è più vicino a ridere. */
+  private spectatorCam(dt: number) {
+    this.specT -= dt;
+    if (this.specT > 0 || this.frozen) return;
+    this.specT = 5;
+    const hot = this.alive().sort((a, b) => b.meter - a.meter)[0];
+    if (hot) this.cameras.main.startFollow(hot.container, true, 0.08, 0.08, 0, 40);
+  }
+
+  /** Resta un solo concorrente: i conduttori lo proclamano vincitore. */
+  crownWinner(w?: Contestant) {
+    if (this.over || this.crowning) return;
+    if (!w) return this.endGame();
+    this.crowning = true;
+    this.frozen = true;
+    this.speed = 1;
+    this.tweens.timeScale = 1;
+    this.time.timeScale = 1;
+    audio.stopSpeech();
+    const cam = this.cameras.main;
+    cam.stopFollow();
+    cam.pan(w.container.x, w.container.y - 30, 700, 'Sine.easeInOut');
+    cam.zoomTo(DPR * 1.3, 700, 'Sine.easeInOut');
+    const spot = this.add.graphics().setDepth(14000);
+    spot.lineStyle(3000, 0x000000, 0.55);
+    spot.strokeCircle(w.container.x, w.container.y - 30, 1500 + 80);
+    spot.setAlpha(0);
+    this.tweens.add({ targets: spot, alpha: 1, duration: 400 });
+    w.setMood('smile');
+    this.tweens.add({ targets: w.sprite, y: -12, yoyo: true, repeat: 5, duration: 220, ease: 'Quad.Out' });
+    audio.fanfare();
+    this.later(400, () => audio.applause(3));
+    this.later(900, () => audio.laughTrack(0.6));
+    const who = w.isPlayer ? 'TU' : w.short.toUpperCase();
+    this.banner(w.isPlayer ? 'HAI VINTO!\nultimo rimasto serio' : `VINCE ${who}!\nultimo rimasto serio`, '#ffd166');
+    const line = w.isPlayer
+      ? 'Signore e signori, abbiamo un vincitore! Non ha mai ceduto: complimenti, sei l\'ultimo rimasto serio!'
+      : `Signore e signori, abbiamo un vincitore! ${w.short} è l'ultimo rimasto serio!`;
+    this.feed('Regia', line, 0xffd166, 5, 4500);
+    this.later(500, () => audio.speak(line, 1, 1.05));
+    // coriandoli sopra il vincitore
+    for (let i = 0; i < 40; i++) {
+      const col = Phaser.Utils.Array.GetRandom([0xff70a6, 0xffd166, 0x56cfe1, 0x80ed99, 0xb388eb]);
+      const p = this.add.rectangle(w.container.x + rand(-120, 120), w.container.y - 220 - rand(0, 80), 4, 8, col).setDepth(14002);
+      this.tweens.add({
+        targets: p,
+        y: w.container.y + rand(-20, 30),
+        x: p.x + rand(-30, 30),
+        angle: rand(180, 720),
+        duration: rand(1400, 2600),
+        delay: rand(0, 900),
+        ease: 'Quad.In',
+      });
+    }
+    this.later(4800, () => this.endGame(false, w));
+  }
+
+  /**
+   * Fine partita. Se resta un solo concorrente ha vinto lui; se si chiude
+   * prima (byPoints) vince chi ha meno cartellini e la risata più bassa.
+   */
+  endGame(byPoints = false, winner?: Contestant) {
     if (this.over) return;
     this.over = true;
+    this.tweens.timeScale = 1;
+    this.time.timeScale = 1;
     audio.stopSpeech();
-    const alive = this.alive(true);
-    const order = [...alive.sort((a, b) => a.meter - b.meter), ...this.eliminated.slice().reverse()];
+    const alive = this.alive(true).sort((a, b) => a.warnings - b.warnings || a.meter - b.meter);
+    if (winner) {
+      const i = alive.indexOf(winner);
+      if (i > 0) alive.unshift(...alive.splice(i, 1));
+    }
+    const order = [...alive, ...this.eliminated.slice().reverse()];
     const rows: RankRow[] = order.map((c) => ({
       name: c.def.name,
       nick: c.def.nick,
       isPlayer: c.isPlayer,
       laughs: c.laughsCaused,
       warnings: c.warnings,
+      look: { ...c.def.look },
+      out: !alive.includes(c),
     }));
-    const playerWon = this.player.alive && !this.player.isGuest && alive.length === 1 && alive[0] === this.player;
+    const hasWinner = alive.length === 1 || byPoints || !!winner;
+    const playerWon = hasWinner && order[0] === this.player && !this.player.isGuest && this.player.alive;
     const pos = order.indexOf(this.player) + 1;
-    if (playerWon) {
-      audio.fanfare();
-      audio.applause(2.5);
-    }
-    this.later(300, () => {
+    const data: EndData = {
+      rows,
+      hasWinner,
+      byPoints: byPoints && alive.length > 1,
+      playerWon,
+      pos,
+      time: this.elapsed,
+      guest: this.reentryUsed,
+    };
+    this.later(200, () => {
       this.scene.stop('ui');
-      this.scene.start('end', { rows, playerWon, pos, time: this.elapsed, survivors: alive.length, guest: this.reentryUsed });
+      this.scene.start('end', data);
     });
   }
 }
