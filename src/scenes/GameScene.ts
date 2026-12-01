@@ -16,7 +16,7 @@ import {
 import * as J from '../data/jokes';
 import { Contestant } from '../entities/Contestant';
 import { DIFFICULTIES, type Difficulty } from '../difficulty';
-import { DPR, FONT, TOP, VIEW_H, W } from '../layout';
+import { DPR, FONT, VIEW, ZOOM } from '../layout';
 import { makeIcons, propKey } from '../render/icons';
 import { buildRoom, type RoomInfo, type Seat, type Thing } from '../render/room';
 import { COSTUMES } from '../render/charTexture';
@@ -192,8 +192,8 @@ export class GameScene extends Phaser.Scene {
 
     // --- camera: la stanza sta nella finestra centrale e segue il giocatore
     const cam = this.cameras.main;
-    cam.setViewport(0, TOP * DPR, W * DPR, VIEW_H * DPR);
-    cam.setZoom(DPR);
+    cam.setViewport(VIEW.x * DPR, VIEW.y * DPR, VIEW.w * DPR, VIEW.h * DPR);
+    cam.setZoom(ZOOM);
     cam.setBounds(90, 10, 1130, 720);
     cam.startFollow(this.player.container, true, 0.12, 0.12, 0, 40);
     cam.setBackgroundColor('#120e18');
@@ -208,7 +208,7 @@ export class GameScene extends Phaser.Scene {
     this.input.on('pointerupoutside', this.onUp, this);
     const kb = this.input.keyboard;
     if (kb) {
-      this.keys = kb.addKeys('UP,DOWN,LEFT,RIGHT,W,A,S,D', false) as Record<string, Phaser.Input.Keyboard.Key>;
+      this.keys = kb.addKeys('UP,DOWN,LEFT,RIGHT,W,A,S,D,SHIFT', false) as Record<string, Phaser.Input.Keyboard.Key>;
     }
     this.scene.launch('ui');
     this.ui = this.scene.get('ui') as UIScene;
@@ -342,9 +342,15 @@ export class GameScene extends Phaser.Scene {
   // ------------------------------------------------------------ movimento
 
   onDown(pointer: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) {
-    const ly = pointer.y / DPR;
-    if (ly < TOP || ly > TOP + VIEW_H || this.over) return;
-    this.down = { id: pointer.id, x: pointer.x / DPR, y: ly, over: over.slice() };
+    if (!this.inView(pointer) || this.over) return;
+    this.down = { id: pointer.id, x: pointer.x / DPR, y: pointer.y / DPR, over: over.slice() };
+  }
+
+  /** Il tocco/clic cade sulla finestra della stanza (non sui comandi)? */
+  private inView(pointer: Phaser.Input.Pointer) {
+    const x = pointer.x / DPR;
+    const y = pointer.y / DPR;
+    return x >= VIEW.x && x <= VIEW.x + VIEW.w && y >= VIEW.y && y <= VIEW.y + VIEW.h;
   }
 
   onMove(pointer: Phaser.Input.Pointer) {
@@ -426,6 +432,7 @@ export class GameScene extends Phaser.Scene {
       vx = (k.RIGHT.isDown || k.D.isDown ? 1 : 0) - (k.LEFT.isDown || k.A.isDown ? 1 : 0);
       vy = (k.DOWN.isDown || k.S.isDown ? 1 : 0) - (k.UP.isDown || k.W.isDown ? 1 : 0);
       if (!vx && !vy) return;
+      run = k.SHIFT.isDown;
       vx *= 32;
       vy *= 16;
     } else return;
@@ -437,8 +444,7 @@ export class GameScene extends Phaser.Scene {
 
   onPointer(pointer: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) {
     if (this.over) return;
-    const ly = pointer.y / DPR;
-    if (ly < TOP || ly > TOP + VIEW_H) return;
+    if (!this.inView(pointer)) return;
     if (this.ui?.resist?.active || this.frozen) return;
     const hit = over
       .map((o) => (o.getData ? (o.getData('contestant') as Contestant | undefined) : undefined))
@@ -659,7 +665,7 @@ export class GameScene extends Phaser.Scene {
     sayNext();
     if (c.isPlayer && this.ui?.perform) {
       this.playerPending = true;
-      this.cameras.main.zoomTo(DPR * 1.15, 400, 'Sine.easeInOut');
+      this.cameras.main.zoomTo(ZOOM * 1.15, 400, 'Sine.easeInOut');
       const p = this.ui.perform;
       p.onBeat = (ok) => {
         if (ok) this.tweens.add({ targets: c.sprite, y: -8, yoyo: true, duration: 120, onComplete: () => c.sprite.setY(2) });
@@ -667,7 +673,7 @@ export class GameScene extends Phaser.Scene {
       };
       p.start(act, this.diff.sev + 0.2, (score) => {
         this.playerPending = false;
-        this.cameras.main.zoomTo(DPR, 400, 'Sine.easeInOut');
+        this.cameras.main.zoomTo(ZOOM, 400, 'Sine.easeInOut');
         end(score);
       });
     } else {
@@ -1028,11 +1034,11 @@ export class GameScene extends Phaser.Scene {
       audio.alert();
       audio.speak(gag.text, this.pitchOf(actor));
       // primo piano: la telecamera si stringe su di te
-      this.cameras.main.zoomTo(DPR * 1.25, 380, 'Sine.easeInOut');
+      this.cameras.main.zoomTo(ZOOM * 1.25, 380, 'Sine.easeInOut');
       const severity = (c.meter / 100) * 0.55 + (aff > 1 ? 0.35 : 0) + this.diff.sev;
       if (aff > 1) this.cameras.main.shake(220, 0.006);
       resist.start({ attacker: name, text: gag.text, severity, weak: aff > 1, modes: this.diff.modes }, (r) => {
-        this.cameras.main.zoomTo(DPR, 420, 'Sine.easeInOut');
+        this.cameras.main.zoomTo(ZOOM, 420, 'Sine.easeInOut');
         if (r.factor < 0.5) audio.ding();
         else if (r.factor >= 1) {
           audio.boing();
@@ -1541,9 +1547,9 @@ export class GameScene extends Phaser.Scene {
     t.face(me);
     this.playerPending = true;
     me.say(`*fissa ${t.short} negli occhi, senza battere ciglio*`, 5200);
-    this.cameras.main.zoomTo(DPR * 1.2, 380, 'Sine.easeInOut');
+    this.cameras.main.zoomTo(ZOOM * 1.2, 380, 'Sine.easeInOut');
     stare.start(t.short, me.sprite.texture.key, t.sprite.texture.key, (r) => {
-      this.cameras.main.zoomTo(DPR, 420, 'Sine.easeInOut');
+      this.cameras.main.zoomTo(ZOOM, 420, 'Sine.easeInOut');
       this.playerPending = false;
       this.playerCd = 2.2;
       if (this.over || !me.alive || !t.alive || t.hidden) return;
@@ -2003,7 +2009,7 @@ export class GameScene extends Phaser.Scene {
     const cam = this.cameras.main;
     cam.stopFollow();
     cam.pan(w.container.x, w.container.y - 30, 700, 'Sine.easeInOut');
-    cam.zoomTo(DPR * 1.3, 700, 'Sine.easeInOut');
+    cam.zoomTo(ZOOM * 1.3, 700, 'Sine.easeInOut');
     const spot = this.add.graphics().setDepth(14000);
     spot.lineStyle(3000, 0x000000, 0.55);
     spot.strokeCircle(w.container.x, w.container.y - 30, 1500 + 80);

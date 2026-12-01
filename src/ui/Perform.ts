@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { audio } from '../audio/audio';
-import { FONT, FONT_BOLD, H, PANEL_Y, W } from '../layout';
+import { FONT, FONT_BOLD, H, PANEL_Y, TAP, W } from '../layout';
 
 export type Act = 'standup' | 'canzone' | 'mimo';
 export const ACT_NAME: Record<Act, string> = { standup: 'Stand-up comedy', canzone: 'Canzone', mimo: 'Numero da mimo' };
@@ -133,7 +133,7 @@ export class Perform {
       this.shots = [];
       this.aim = 1.15 - this.sev * 0.3;
       this.pause = 0.6;
-      this.hint.setText('Tre battute di fila: tocca quando il cerchio azzurro combacia con quello giallo.');
+      this.hint.setText(`Tre battute di fila: ${TAP.toLowerCase()} quando il cerchio azzurro combacia con quello giallo.`);
       this.ringC.setVisible(true);
       this.ringLabel.setText('1 / 3');
     } else if (act === 'canzone') {
@@ -144,7 +144,7 @@ export class Perform {
       this.judged = 0;
       this.ticks = 0;
       for (const n of this.notes) n.setFillStyle(0x3a2e4d);
-      this.hint.setText('Canta a tempo: tocca a ogni battito, quando il cerchio rosa si accende.');
+      this.hint.setText(`Canta a tempo: ${TAP.toLowerCase()} a ogni battito, quando il cerchio rosa si accende.`);
       this.songC.setVisible(true);
     } else {
       const len = 4 + Math.round(this.sev);

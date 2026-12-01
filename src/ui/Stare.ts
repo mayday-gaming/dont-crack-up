@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { audio } from '../audio/audio';
-import { FONT, FONT_BOLD, H, PANEL_Y, W } from '../layout';
+import { FONT, FONT_BOLD, H, PANEL_Y, TAP, W } from '../layout';
 
 export interface StareResult {
   hits: number;
@@ -44,7 +44,7 @@ export class Stare {
     bg.on('pointerdown', () => this.press());
     this.title = scene.add.text(16, 12, '', { fontFamily: FONT_BOLD, fontSize: '18px', color: '#b388eb' }).setResolution(2);
     this.hint = scene.add
-      .text(W / 2, 46, 'Tocca a ogni battito, quando il cerchio si accende', { fontFamily: FONT, fontSize: '16px', color: '#dddddd' })
+      .text(W / 2, 46, `${TAP} a ogni battito, quando il cerchio si accende`, { fontFamily: FONT, fontSize: '16px', color: '#dddddd' })
       .setOrigin(0.5, 0)
       .setResolution(2);
     this.me = scene.add.image(110, this.CY - 84, '__DEFAULT').setOrigin(0.5, 0).setScale(1);

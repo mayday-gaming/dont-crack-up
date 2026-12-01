@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { audio } from '../audio/audio';
-import { FONT, FONT_BOLD, H, PANEL_Y, W } from '../layout';
+import { FONT, FONT_BOLD, H, PANEL_Y, W, WIDE } from '../layout';
 
 const NEED = 11;
 const TIME = 2;
@@ -33,7 +33,7 @@ export class LastChance {
       .setOrigin(0.5)
       .setResolution(2);
     const hint = scene.add
-      .text(W / 2, 70, 'Tocca all\'impazzata per trattenerti', { fontFamily: FONT, fontSize: '18px', color: '#ffffff' })
+      .text(W / 2, 70, WIDE ? 'Premi SPAZIO all\'impazzata per trattenerti' : 'Tocca all\'impazzata per trattenerti', { fontFamily: FONT, fontSize: '18px', color: '#ffffff' })
       .setOrigin(0.5)
       .setResolution(2);
     this.btn = scene.add.rectangle(W / 2, 200, W - 60, 150, 0xef476f).setStrokeStyle(4, 0xffffff);

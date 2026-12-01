@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { audio } from '../audio/audio';
 import { SPECIES_LABEL, type Style, STYLE_COLOR, STYLE_LABEL, TEMPER } from '../data/characters';
 import type { Contestant } from '../entities/Contestant';
-import { FONT, FONT_BOLD, H, hiDpi, PANEL_Y, TOP, W } from '../layout';
+import { FONT, FONT_BOLD, H, hiDpi, OX, PANEL_Y, TOP, W, WIDE } from '../layout';
 import { areaOf } from '../systems/iso';
 import { Delivery } from '../ui/Delivery';
 import type { ActionId } from '../ui/events';
@@ -81,13 +81,23 @@ export class UIScene extends Phaser.Scene {
   private feedUntil = 0;
   private tut?: Phaser.GameObjects.Container;
   private outPanel?: Phaser.GameObjects.Container;
+  // solo desktop: elenco dei concorrenti nella colonna di destra
+  private roster: {
+    c: Contestant;
+    bg: Phaser.GameObjects.Rectangle;
+    dot: Phaser.GameObjects.Arc;
+    name: Phaser.GameObjects.Text;
+    info: Phaser.GameObjects.Text;
+    g: Phaser.GameObjects.Graphics;
+  }[] = [];
+  private rosterT = 0;
 
   constructor() {
     super('ui');
   }
 
   create() {
-    hiDpi(this);
+    hiDpi(this, OX);
     this.ready = false;
     this.buttons = [];
     this.feedPrio = 0;
@@ -96,18 +106,26 @@ export class UIScene extends Phaser.Scene {
     this.tId = '';
     this.gs = this.scene.get('game') as GameScene;
 
+    this.roster = [];
+    this.rosterT = 0;
+    if (WIDE) {
+      // separatore tra stanza e colonna dei comandi
+      this.add.rectangle(-3, 0, 3, H, C.line).setOrigin(0);
+      this.add.rectangle(0, TOP, W, PANEL_Y - TOP, 0x120e18).setOrigin(0);
+    }
     this.buildTopBar();
     this.buildPanel();
+    if (WIDE) this.buildKeys();
 
     this.banner = this.add
-      .text(W / 2, TOP + 70, '', {
+      .text(WIDE ? -OX / 2 : W / 2, WIDE ? 150 : TOP + 70, '', {
         fontFamily: FONT_BOLD,
         fontSize: '28px',
         color: C.gold,
         stroke: '#000000',
         strokeThickness: 7,
         align: 'center',
-        wordWrap: { width: W - 40 },
+        wordWrap: { width: (WIDE ? OX : W) - 40 },
       })
       .setOrigin(0.5)
       .setDepth(26000)
@@ -123,7 +141,8 @@ export class UIScene extends Phaser.Scene {
     this.vignette = this.add.graphics().setDepth(25000).setAlpha(0);
     for (let i = 0; i < 14; i++) {
       this.vignette.lineStyle(4, 0xef476f, 0.5 * (1 - i / 14));
-      this.vignette.strokeRect(2 + i * 4, TOP + 2 + i * 4, W - 4 - i * 8, PANEL_Y - TOP - 4 - i * 8);
+      if (WIDE) this.vignette.strokeRect(-OX + 2 + i * 4, 2 + i * 4, OX - 4 - i * 8, H - 4 - i * 8);
+      else this.vignette.strokeRect(2 + i * 4, TOP + 2 + i * 4, W - 4 - i * 8, PANEL_Y - TOP - 4 - i * 8);
     }
     this.ready = true;
 
@@ -232,12 +251,17 @@ export class UIScene extends Phaser.Scene {
   showTutorial() {
     if (this.tut) return;
     this.gs.scene.pause();
-    const bg = this.add.rectangle(0, 0, W, H, 0x0c0912, 0.97).setOrigin(0).setInteractive();
+    const tx = WIDE ? -OX / 2 : 0; // al centro dello schermo
+    const bg = this.add.rectangle(-tx - OX, 0, W + OX, H, 0x0c0912, 0.97).setOrigin(0).setInteractive();
     const title = this.txt(W / 2, 56, 'Come si gioca', 32, C.gold, true).setOrigin(0.5);
     const steps = [
-      ['Muoviti', 'Trascina il dito sulla stanza: è un joystick (trascina lontano per correre). Oppure tocca un punto per andarci. Tocca divani, armadio, frigo, pianoforte, jukebox e PALCO per usarli.'],
-      ['Fai ridere', 'Premi un pulsante: vai dal bersaglio e attacchi. Il verde "PUNTO DEBOLE" ti dice lo stile giusto.'],
-      ['Tempo comico', 'Dopo la preparazione, tocca quando i cerchi combaciano. Insisti sullo stesso bersaglio per la combo.'],
+      WIDE
+        ? ['Muoviti', 'WASD o frecce per camminare, tieni premuto Shift per correre. Oppure clicca un punto della stanza per andarci. Clicca divani, armadio, frigo, pianoforte, jukebox e PALCO per usarli.']
+        : ['Muoviti', 'Trascina il dito sulla stanza: è un joystick (trascina lontano per correre). Oppure tocca un punto per andarci. Tocca divani, armadio, frigo, pianoforte, jukebox e PALCO per usarli.'],
+      WIDE
+        ? ['Fai ridere', 'Clicca un concorrente (nella stanza o nell\'elenco a destra), poi un pulsante o i tasti 1-7. Il verde "PUNTO DEBOLE" ti dice lo stile giusto.']
+        : ['Fai ridere', 'Premi un pulsante: vai dal bersaglio e attacchi. Il verde "PUNTO DEBOLE" ti dice lo stile giusto.'],
+      ['Tempo comico', `Dopo la preparazione, ${WIDE ? 'premi SPAZIO' : 'tocca'} quando i cerchi combaciano. Insisti sullo stesso bersaglio per la combo.`],
       ['Sguardo', 'Sfida di sguardi: tocca a ogni battito. Se sei preciso cede lui, se sbagli rischi tu.'],
       ['Resisti', 'Anche tu hai un punto debole segreto: quando lo scopri, lo scoprono tutti. Chi ti punta ha un punto esclamativo rosso: scappa o supera la prova.'],
       ['Regole', 'Prima risata: cartellino giallo. Seconda: fuori. Da eliminato puoi rientrare come ospite.'],
@@ -253,7 +277,7 @@ export class UIScene extends Phaser.Scene {
     const btn = this.add.rectangle(W / 2, H - 78, W - 60, 76, 0xef476f).setStrokeStyle(3, 0xffffff).setInteractive({ useHandCursor: true });
     const bt = this.txt(W / 2, H - 78, 'Si gioca!', 26, C.text, true).setOrigin(0.5);
     parts.push(btn, bt);
-    this.tut = this.add.container(0, 0, parts).setDepth(40000);
+    this.tut = this.add.container(tx, 0, parts).setDepth(40000);
     btn.on('pointerdown', () => {
       try {
         localStorage.setItem('fs-tut5', '1');
@@ -322,16 +346,24 @@ export class UIScene extends Phaser.Scene {
       const len = Math.hypot(vx, vy);
       const k = len > 56 ? 56 / len : 1;
       const run = len > 70;
+      const x0 = j.x0 - OX;
       this.joyG.fillStyle(0x000000, 0.25);
-      this.joyG.fillCircle(j.x0, j.y0, 58);
+      this.joyG.fillCircle(x0, j.y0, 58);
       this.joyG.lineStyle(3, run ? 0xffd166 : 0x00e5ff, 0.7);
-      this.joyG.strokeCircle(j.x0, j.y0, 58);
+      this.joyG.strokeCircle(x0, j.y0, 58);
       this.joyG.fillStyle(run ? 0xffd166 : 0x00e5ff, 0.85);
-      this.joyG.fillCircle(j.x0 + vx * k, j.y0 + vy * k, 24);
+      this.joyG.fillCircle(x0 + vx * k, j.y0 + vy * k, 24);
     }
     this.updateTopBar(gs, me);
     this.updateTarget(gs, me);
     this.updateButtons(gs, me);
+    if (WIDE) {
+      this.rosterT -= dt;
+      if (this.rosterT <= 0) {
+        this.rosterT = 0.25;
+        this.updateRoster(gs);
+      }
+    }
   }
 
   /** Faccina che riassume come stai: serio, trattieni, stai per crollare. */
@@ -522,6 +554,80 @@ export class UIScene extends Phaser.Scene {
       const h = hint(st);
       if (h) b.badge.setText(h.text).setBackgroundColor(h.bg).setVisible(true);
       else b.badge.setVisible(false);
+    }
+  }
+
+  // ------------------------------------------------------------ desktop
+
+  /** Tasti 1-7 per i pulsanti, con l'etichetta del tasto sul pulsante. */
+  private buildKeys() {
+    const names = ['ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN'];
+    this.buttons.forEach((b, i) => {
+      const k = this.txt(-b.w / 2 + 10, -BTN_H / 2 + 4, String(i + 1), 10, '#9a8fae', true);
+      b.cont.add(k);
+      this.input.keyboard?.on(`keydown-${names[i]}`, () => {
+        if (this.tut || !b.bg.input?.enabled) return;
+        this.tweens.add({ targets: b.cont, scale: 0.94, yoyo: true, duration: 70 });
+        this.gs.playerAct(b.id);
+      });
+    });
+    this.input.keyboard?.on('keydown-H', () => this.showTutorial());
+  }
+
+  /** Elenco dei concorrenti: chi è in gara, quanto sta per ridere, i cartellini. Cliccabile. */
+  private updateRoster(gs: GameScene) {
+    const list = gs.cast.filter((c) => !c.isGuest);
+    const x0 = 12;
+    const y0 = TOP + 40;
+    const rw = W - 24;
+    if (this.roster.length !== list.length || this.roster.some((r, i) => r.c !== list[i])) {
+      for (const r of this.roster) for (const o of [r.bg, r.dot, r.name, r.info, r.g]) o.destroy();
+      this.roster = [];
+      if (!this.children.getByName('rosterHead')) {
+        this.txt(x0, TOP + 12, 'CONCORRENTI', 12, C.gold, true).setName('rosterHead');
+        this.txt(W - 12, TOP + 13, 'clicca per scegliere il bersaglio', 11, C.dim).setOrigin(1, 0);
+      }
+      const rh = Math.min(40, Math.floor((PANEL_Y - y0 - 8) / Math.max(1, list.length)));
+      list.forEach((c, i) => {
+        const y = y0 + i * rh;
+        const bg = this.add.rectangle(x0, y, rw, rh - 4, C.card).setOrigin(0).setStrokeStyle(1, C.line);
+        bg.setInteractive({ useHandCursor: true });
+        bg.on('pointerdown', () => {
+          if (c.isPlayer || !c.alive || c.hidden) return;
+          audio.click();
+          gs.select(c);
+        });
+        const dot = this.add.circle(x0 + 14, y + (rh - 4) / 2, 6, c.styleColor);
+        const name = this.txt(x0 + 28, y + (rh - 4) / 2, '', 14, C.text, true).setOrigin(0, 0.5);
+        const info = this.txt(x0 + rw - 10, y + (rh - 4) / 2, '', 11, C.dim).setOrigin(1, 0.5);
+        const g = this.add.graphics();
+        this.roster.push({ c, bg, dot, name, info, g });
+      });
+    }
+    const t = gs.currentTarget();
+    for (const r of this.roster) {
+      const c = r.c;
+      const y = r.bg.y;
+      const h = r.bg.height;
+      const isT = c === t;
+      r.bg.setFillStyle(c.isPlayer ? 0x1d2a3a : C.card).setStrokeStyle(isT ? 2 : 1, isT ? 0xffd166 : C.line);
+      r.bg.setAlpha(c.alive ? 1 : 0.45);
+      r.name.setText(c.isPlayer ? `${c.def.name} (TU)` : c.short).setColor(c.isPlayer ? C.cyan : isT ? C.gold : C.text);
+      r.info.setText(!c.alive ? 'FUORI' : c.hidden ? 'nascosto' : areaOf(c.tx).name);
+      // barra della risata e cartellini
+      r.g.clear();
+      if (!c.alive) continue;
+      const bx = x0 + 230;
+      const bw = 120;
+      const v = Phaser.Math.Clamp(c.meter / 100, 0, 1);
+      r.g.fillStyle(0x2a2233);
+      r.g.fillRoundedRect(bx, y + h / 2 - 5, bw, 10, 5);
+      r.g.fillStyle(meterColor(v));
+      r.g.fillRoundedRect(bx, y + h / 2 - 5, Math.max(6, bw * v), 10, 5);
+      for (let i = 0; i < 2; i++) {
+        r.g.fillStyle(i < c.warnings ? 0xffd60a : 0x3a3344);
+        r.g.fillRoundedRect(bx + bw + 10 + i * 12, y + h / 2 - 7, 8, 14, 2);
+      }
     }
   }
 

@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { audio } from '../audio/audio';
-import { FONT, FONT_BOLD, H, PANEL_Y, W } from '../layout';
+import { FONT, FONT_BOLD, H, PANEL_Y, TAP, W } from '../layout';
 
 export interface ResistResult {
   factor: number;
@@ -253,7 +253,7 @@ export class Resist {
         this.zc = Phaser.Math.FloatBetween(0.22, 0.78);
         this.zone.setScale(this.zw * 2, 1).setX(W / 2 + (this.zc - 0.5) * this.BW);
         this.zoneCore.setScale(this.zw, 1).setX(W / 2 + (this.zc - 0.5) * this.BW);
-        this.hint.setText('Tocca quando la lancetta è sul verde');
+        this.hint.setText(`${TAP} quando la lancetta è sul verde`);
         this.lanc.setVisible(true);
         break;
       }
@@ -262,7 +262,7 @@ export class Resist {
         this.breathsNeed = s > 0.55 ? 4 : 3;
         this.dur = this.period * (this.breathsNeed + 0.8);
         this.breaths = [];
-        this.hint.setText(`Respira: tocca quando il cerchio è pieno (${this.breathsNeed} volte)`);
+        this.hint.setText(`Respira: ${TAP.toLowerCase()} quando il cerchio è pieno (${this.breathsNeed} volte)`);
         this.lungLabel.setText(`0 / ${this.breathsNeed}`);
         this.resp.setVisible(true);
         break;

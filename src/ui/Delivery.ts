@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { audio } from '../audio/audio';
-import { FONT, FONT_BOLD, H, PANEL_Y, W } from '../layout';
+import { FONT, FONT_BOLD, H, PANEL_Y, TAP, W } from '../layout';
 import { splitJoke } from './Resist';
 
 export interface DeliveryResult {
@@ -95,7 +95,7 @@ export class Delivery {
       if (this.t >= this.readLeft) {
         this.phase = 'aim';
         this.t = 0;
-        this.hint.setText('Tocca quando il cerchio azzurro combacia con quello giallo');
+        this.hint.setText(`${TAP} quando il cerchio azzurro combacia con quello giallo`);
         for (const o of [this.ring, this.closing, this.now]) o.setVisible(true);
         this.now.setAlpha(0.25);
       }
